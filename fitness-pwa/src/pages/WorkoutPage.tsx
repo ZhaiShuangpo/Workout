@@ -182,17 +182,18 @@ export function WorkoutPage() {
         return sum + (ex?.type === 'cardio' ? 0 : setVolume(s, ex, activeSession.bodyWeight || profile?.weight || 70));
       }, 0);
 
-      // 计算是否突破 1RM
+      // 计算是否突破 1RM（支持首创纪录与突破历史纪录）
       const newPrs: WorkoutSummaryData['newPrs'] = [];
       const distinctExIds = Array.from(new Set(sets.map(s => s.exerciseId)));
+      const sessionBodyWeight = activeSession.bodyWeight || profile?.weight || 70;
       for (const exId of distinctExIds) {
         const ex = allExercises.find(e => e.id === exId);
-        if (!ex || ex.type === 'cardio') continue;
-        const todaySets = sets.filter(s => s.exerciseId === exId && (s.setKind || 'working') !== 'warmup');
+        if (!ex || ex.type === 'cardio' || ex.recordingMode === 'timed_hold' || isTimedHoldExercise(ex)) continue;
+        const todaySets = sets.filter(s => s.exerciseId === exId && s.setKind !== 'warmup');
         let maxToday1RM = 0;
         let maxSet: WorkoutSet | null = null;
         for (const s of todaySets) {
-          const rm = estimatedOneRepMax(s, ex, profile?.weight || 70);
+          const rm = estimatedOneRepMax(s, ex, sessionBodyWeight);
           if (rm && rm > maxToday1RM) {
             maxToday1RM = rm;
             maxSet = s;
@@ -201,14 +202,14 @@ export function WorkoutPage() {
         if (!maxSet || maxToday1RM <= 0) continue;
 
         const allPast = await db.workoutSets.where('exerciseId').equals(exId).toArray();
-        const otherPast = allPast.filter(s => s.sessionId !== activeSession.id && (s.setKind || 'working') !== 'warmup');
+        const otherPast = allPast.filter(s => s.sessionId !== activeSession.id && s.setKind !== 'warmup');
         let maxPast1RM = 0;
         for (const s of otherPast) {
           const rm = estimatedOneRepMax(s, ex, profile?.weight || 70);
           if (rm && rm > maxPast1RM) maxPast1RM = rm;
         }
 
-        if (maxPast1RM > 0 && maxToday1RM > maxPast1RM) {
+        if (maxToday1RM > maxPast1RM) {
           newPrs.push({
             exerciseName: ex.name,
             weight: maxSet.weight,

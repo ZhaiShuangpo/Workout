@@ -96,7 +96,7 @@ function CustomExerciseModalContent({
         note: note.trim() || undefined,
         loadType: isBodyweight || isTimed ? 'bodyweight-added' : 'external',
         countInVolume: !isCardio && !isTimed,
-        supports1RM: !isCardio && !isTimed && (equipment === '杠铃' || equipment === '哑铃' || cleanName.includes('引体') || cleanName.includes('双杠')),
+        supports1RM: !isCardio && !isTimed,
         isCustom: true
       };
 

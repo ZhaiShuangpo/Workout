@@ -58,9 +58,38 @@ test('配速格式使用秒级精度', () => {
   assert.equal(formatPace(330), '5:30/km');
 });
 
-test('高次数组不生成误导性的1RM', () => {
-  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 13 }, undefined, 70), null);
+test('科学估算1RM：支持1-30次及高次数组合理估算，杜绝返回0或null', () => {
+  // 1 次重复即为单次最大重量
+  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 1, weight: 100 }, undefined, 70), 100);
+
+  // 10 次做组 (20kg @ 10 reps) -> 20 * (1 + 10/30) = 26.67kg
   assert.equal(Math.round(estimatedOneRepMax(baseSet, undefined, 70) || 0), 27);
+
+  // 13-15 次肌肥大组（以前由于 reps > 12 错误返回 null 导致 1RM 显示为 0）
+  const set15 = estimatedOneRepMax({ ...baseSet, reps: 15, weight: 20 }, undefined, 70);
+  assert.equal(set15, 30); // 20 * (1 + 15/30) = 30kg
+
+  // 20 次耐力组
+  const set20 = estimatedOneRepMax({ ...baseSet, reps: 20, weight: 20 }, undefined, 70);
+  assert.equal(Math.round(set20 || 0), 33);
+
+  // 超过 30 次的高次数组，平滑截断至 30 次计，不返回 null 也不产生离谱极大值
+  const set40 = estimatedOneRepMax({ ...baseSet, reps: 40, weight: 20 }, undefined, 70);
+  assert.equal(set40, 40); // 20 * (1 + 30/30) = 40kg
+
+  // 力竭组 (failure) 与 递减组 (drop) 均属于正式做组，应正常计算 1RM
+  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 10, weight: 50, setKind: 'failure' }, undefined, 70), 50 * (1 + 10 / 30));
+  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 8, weight: 40, setKind: 'drop' }, undefined, 70), 40 * (1 + 8 / 30));
+
+  // 热身组不计算 1RM
+  assert.equal(estimatedOneRepMax({ ...baseSet, setKind: 'warmup' }, undefined, 70), null);
+
+  // 有氧动作或静态计时动作不计算 1RM
+  assert.equal(estimatedOneRepMax(baseSet, { name: '跑步', muscleGroup: '有氧心肺', description: '', type: 'cardio' }, 70), null);
+  assert.equal(estimatedOneRepMax(baseSet, { name: '平板支撑', muscleGroup: '核心', description: '', recordingMode: 'timed_hold' }, 70), null);
+
+  // 0 重量动作（且非自重动作）不计算 1RM
+  assert.equal(estimatedOneRepMax({ ...baseSet, weight: 0 }, { name: '哑铃飞鸟', muscleGroup: '胸部', description: '', loadType: 'external' }, 70), null);
 });
 
 test('营养目标有安全热量下限', () => {

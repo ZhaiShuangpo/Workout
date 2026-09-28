@@ -19,9 +19,36 @@ export function setVolume(set: WorkoutSet, exercise: Exercise | undefined, bodyW
 }
 
 export function estimatedOneRepMax(set: WorkoutSet, exercise: Exercise | undefined, bodyWeight: number) {
-  if (exercise?.supports1RM === false || (set.setKind && set.setKind !== 'working') || set.reps < 1 || set.reps > 12) return null;
+  // 排除热身组
+  if (set.setKind === 'warmup') return null;
+
+  // 排除有氧心肺与纯静态计时保持动作（这些类型无 1RM 概念）
+  if (
+    exercise?.type === 'cardio' ||
+    exercise?.recordingMode === 'timed_hold' ||
+    exercise?.recordingMode === 'distance_time' ||
+    exercise?.recordingMode === 'time_level' ||
+    exercise?.recordingMode === 'swim' ||
+    exercise?.recordingMode === 'interval'
+  ) {
+    return null;
+  }
+
+  // 组次数必须至少为 1 次
+  const reps = Math.max(0, Number(set.reps) || 0);
+  if (reps < 1) return null;
+
+  // 计算动作的有效负荷（包含器械倍数或自重加重）
   const load = effectiveLoad(set, exercise, bodyWeight);
-  return set.reps === 1 ? load : load * (1 + set.reps / 30);
+  if (load <= 0) return null;
+
+  // 1 次重复即为单次极限负荷
+  if (reps === 1) return load;
+
+  // 采用力量训练界通用的 Epley 公式：1RM = W * (1 + r / 30)
+  // 当组次数超过 30 次时进行上限平滑截断（按 30 次计），兼顾高次数训练组，彻底解决做组次数 > 12 次导致估算为 0 的问题
+  const effectiveReps = Math.min(reps, 30);
+  return load * (1 + effectiveReps / 30);
 }
 
 export function getDurationSeconds(set: WorkoutSet) {

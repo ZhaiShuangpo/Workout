@@ -196,14 +196,13 @@ export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup'
     '俯卧撑', '引体向上', '双杠臂屈伸', '卷腹', '悬垂举腿', '悬垂提膝', '俄罗斯转体', '健腹轮', '死虫式', '波比跳'
   ];
   if (bodyweightCountExercises.some(k => name.includes(k))) {
-    const isUpperBodyweight = name.includes('引体') || name.includes('双杠');
     return {
       ...base,
       recordingMode: 'bodyweight_reps',
       loadType: 'bodyweight-added',
       bodyweightFactor: name.includes('俯卧撑') ? 0.65 : 1,
       countInVolume: true,
-      supports1RM: isUpperBodyweight
+      supports1RM: true
     };
   }
 
@@ -467,9 +466,8 @@ export async function initDB() {
       }
     }
 
-    // 全量动作校验：确保所有系统预设动作（含历史遗留动作）的 recordingMode 与 type 100% 准确
+    // 全量动作校验：确保所有动作（含自定义动作与历史遗留动作）的 recordingMode, type 与 supports1RM 100% 准确
     for (const ex of currentExercises) {
-      if (ex.isCustom) continue; // 自定义动作由用户显式配置与编辑，保留用户的个性化设置
       if (exercisesToUpdate.some(u => u.id === ex.id)) continue;
       const isCardio = isCardioExercise(ex);
       const isTimed = isTimedHoldExercise(ex);
@@ -481,12 +479,16 @@ export async function initDB() {
           updated.type = 'cardio';
           shouldUpdate = true;
         }
+        if (updated.supports1RM !== false) {
+          updated.supports1RM = false;
+          shouldUpdate = true;
+        }
         if (!['distance_time', 'time_level', 'swim', 'interval'].includes(updated.recordingMode || '')) {
           Object.assign(updated, exerciseDefaults(updated));
           shouldUpdate = true;
         }
       } else if (isTimed) {
-        if (updated.recordingMode !== 'timed_hold' || updated.type !== 'strength') {
+        if (updated.recordingMode !== 'timed_hold' || updated.type !== 'strength' || updated.supports1RM !== false) {
           updated.type = 'strength';
           updated.recordingMode = 'timed_hold';
           updated.loadType = 'bodyweight-added';
@@ -495,10 +497,14 @@ export async function initDB() {
           shouldUpdate = true;
         }
       } else {
-        // 计数类动作（绝对不能是 timed_hold 或 cardio，修复例如悬垂举腿被误置为 timed_hold 的情况）
-        if (updated.recordingMode === 'timed_hold' || updated.type === 'cardio') {
+        // 计数/力量类动作（包含自定义动作）：绝对支持力量估算 1RM，修复之前器械/绳索/自重动作误置 supports1RM 为 false
+        if (!ex.isCustom && (updated.recordingMode === 'timed_hold' || updated.type === 'cardio')) {
           updated.type = 'strength';
           Object.assign(updated, exerciseDefaults(updated));
+          shouldUpdate = true;
+        }
+        if (updated.supports1RM !== true) {
+          updated.supports1RM = true;
           shouldUpdate = true;
         }
       }
@@ -591,6 +597,10 @@ export async function initDB() {
         }
         if (updatedSet.reps === undefined || updatedSet.reps <= 0) {
           updatedSet.reps = 10;
+          setChanged = true;
+        }
+        if (updatedSet.weight === undefined || updatedSet.weight === null) {
+          updatedSet.weight = 0;
           setChanged = true;
         }
       }

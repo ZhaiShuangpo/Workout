@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type WorkoutSession, type WorkoutSet, type WorkoutTemplate, type Exercise } from '../db';
+import { db, isTimedHoldExercise, type WorkoutSession, type WorkoutSet, type WorkoutTemplate, type Exercise } from '../db';
 import { estimatedOneRepMax, formatRecordedSet, groupSessionSetsByExercise, SET_KIND_LABELS, setVolume } from '../domain/fitness';
 import { downloadBackup, restoreBackup } from '../domain/backup';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
@@ -237,11 +237,16 @@ export function ProfilePage() {
     return { days, counts };
   }, [sessions]);
 
-  // 动作筛选（用于 1RM 走势图）
+  // 动作筛选（用于 1RM 走势图，排除有氧和纯静态时长保持动作）
   const strengthExercisesWithData = useMemo(() => {
     if (!exercises || !sets) return [];
     const exerciseIdsWithSets = new Set(sets.map(s => s.exerciseId));
-    return exercises.filter(e => exerciseIdsWithSets.has(e.id!) && e.type !== 'cardio');
+    return exercises.filter(e => 
+      exerciseIdsWithSets.has(e.id!) && 
+      e.type !== 'cardio' && 
+      e.recordingMode !== 'timed_hold' &&
+      !isTimedHoldExercise(e)
+    );
   }, [exercises, sets]);
 
   const defaultExerciseId = useMemo(() => {
@@ -254,7 +259,9 @@ export function ProfilePage() {
     return strengthExercisesWithData[0].id!;
   }, [strengthExercisesWithData]);
 
-  const activeExerciseId = selectedExerciseId || defaultExerciseId;
+  const activeExerciseId = strengthExercisesWithData.some(e => e.id === selectedExerciseId)
+    ? selectedExerciseId
+    : defaultExerciseId;
   const selectedExObj = exercises?.find(e => e.id === activeExerciseId);
 
   // 1RM 趋势折线图数据
@@ -263,7 +270,7 @@ export function ProfilePage() {
 
     const sessionMap = new Map<number, WorkoutSession>();
     sessions.forEach(s => {
-      if (s.id !== undefined && s.endTime) sessionMap.set(s.id, s);
+      if (s.id !== undefined) sessionMap.set(s.id, s);
     });
 
     const exerciseSets = sets.filter(s => s.exerciseId === activeExerciseId && s.sessionId && sessionMap.has(s.sessionId));
@@ -276,9 +283,10 @@ export function ProfilePage() {
     const dataPoints = Object.entries(setsBySession).map(([sessIdStr, setsArray]) => {
       const sessId = Number(sessIdStr);
       const session = sessionMap.get(sessId)!;
+      const effectiveSessionBodyWeight = session.bodyWeight ?? bodyWeight ?? 70;
       const max1RM = setsArray.reduce((max, set) => {
         const exercise = exercises?.find(item => item.id === set.exerciseId);
-        const value = estimatedOneRepMax(set, exercise, bodyWeight);
+        const value = estimatedOneRepMax(set, exercise, effectiveSessionBodyWeight);
         return value === null ? max : Math.max(max, value);
       }, 0);
 
@@ -289,13 +297,15 @@ export function ProfilePage() {
     });
 
     dataPoints.sort((a, b) => a.date.getTime() - b.date.getTime());
-    return dataPoints.map(dp => {
-      const d = dp.date;
-      return {
-        dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
-        '1RM (kg)': dp.r1rm
-      };
-    });
+    return dataPoints
+      .filter(dp => dp.r1rm > 0)
+      .map(dp => {
+        const d = dp.date;
+        return {
+          dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
+          '1RM (kg)': dp.r1rm
+        };
+      });
   }, [sessions, sets, activeExerciseId, bodyWeight, exercises]);
 
   // 最近 7 次训练容量柱状图数据
