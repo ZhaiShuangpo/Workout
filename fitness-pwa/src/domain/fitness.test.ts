@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateWholePortions, calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, nutritionTargets, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
-import { isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type UserProfile, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
+import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
+import { isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
-
-test('份数分配始终守恒', () => {
-  for (let total = 0; total < 20; total += 1) {
-    assert.equal(allocateWholePortions(total).reduce((sum, value) => sum + value, 0), total);
-  }
-});
 
 test('按动作负荷类型计算真实负荷', () => {
   const exercise = (loadType: Exercise['loadType']): Exercise => ({ name: '测试', muscleGroup: '测试', description: '', loadType });
@@ -21,6 +15,7 @@ test('按动作负荷类型计算真实负荷', () => {
 
 test('热身组不计容量', () => {
   assert.equal(setVolume({ ...baseSet, setKind: 'warmup' }, { name: '卧推', muscleGroup: '胸部', description: '', countInVolume: true }, 70), 0);
+  assert.equal(setVolume({ ...baseSet, setKind: 'working' }, { name: '卧推', muscleGroup: '胸部', description: '', countInVolume: true }, 70), 200);
 });
 
 test('计划完成度按记录模式判断：超过目标次数依然判定为单组达标', () => {
@@ -77,9 +72,8 @@ test('科学估算1RM：支持1-30次及高次数组合理估算，杜绝返回0
   const set40 = estimatedOneRepMax({ ...baseSet, reps: 40, weight: 20 }, undefined, 70);
   assert.equal(set40, 40); // 20 * (1 + 30/30) = 40kg
 
-  // 力竭组 (failure) 与 递减组 (drop) 均属于正式做组，应正常计算 1RM
-  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 10, weight: 50, setKind: 'failure' }, undefined, 70), 50 * (1 + 10 / 30));
-  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 8, weight: 40, setKind: 'drop' }, undefined, 70), 40 * (1 + 8 / 30));
+  // 正式做组 (working) 正常计算 1RM
+  assert.equal(estimatedOneRepMax({ ...baseSet, reps: 10, weight: 50, setKind: 'working' }, undefined, 70), 50 * (1 + 10 / 30));
 
   // 热身组不计算 1RM
   assert.equal(estimatedOneRepMax({ ...baseSet, setKind: 'warmup' }, undefined, 70), null);
@@ -90,11 +84,6 @@ test('科学估算1RM：支持1-30次及高次数组合理估算，杜绝返回0
 
   // 0 重量动作（且非自重动作）不计算 1RM
   assert.equal(estimatedOneRepMax({ ...baseSet, weight: 0 }, { name: '哑铃飞鸟', muscleGroup: '胸部', description: '', loadType: 'external' }, 70), null);
-});
-
-test('营养目标有安全热量下限', () => {
-  const profile: UserProfile = { id: 'current', gender: 'female', age: 40, height: 150, weight: 40, activity: 1.2, goal: 'cut' };
-  assert.equal(nutritionTargets(profile).calories, 1200);
 });
 
 test('杠铃片速算器准确计算单侧挂片', () => {

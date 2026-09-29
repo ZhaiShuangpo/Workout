@@ -9,7 +9,7 @@ export interface Exercise {
   loadType?: 'external' | 'bodyweight' | 'bodyweight-added' | 'assisted';
   equipment?: string;
   movementPattern?: string;
-  recordingMode?: 'weight_reps' | 'bodyweight_reps' | 'timed_hold' | 'distance_time' | 'time_level' | 'swim' | 'interval';
+  recordingMode?: 'weight_reps' | 'bodyweight_reps' | 'timed_hold' | 'distance_time';
   weightInputMode?: 'total' | 'per_implement';
   implementCount?: number;
   bodyweightFactor?: number;
@@ -34,7 +34,6 @@ export interface PlannedExercise {
   notes?: string;
   targetDurationSeconds?: number;
   targetDistanceMeters?: number;
-  targetLevel?: number;
 }
 
 export interface WorkoutTemplate {
@@ -66,17 +65,7 @@ export interface WorkoutSet {
   distance?: number; // 距离 (km)
   durationSeconds?: number;
   distanceMeters?: number;
-  setKind?: 'warmup' | 'working' | 'drop' | 'failure';
-  level?: number;
-  incline?: number;
-  heartRate?: number;
-  cadence?: number;
-  strokeRate?: number;
-  poolLengthMeters?: number;
-  swimStroke?: string;
-  workSeconds?: number;
-  recoverySeconds?: number;
-  intervals?: number;
+  setKind?: 'warmup' | 'working';
   loadType?: Exercise['loadType'];
 }
 
@@ -86,7 +75,7 @@ export function isCardioExercise(exercise: Pick<Exercise, 'name' | 'muscleGroup'
   if (name.includes('波比')) return false; // 波比跳为全身高强度自重计数动作
   if (exercise.type === 'cardio') return true;
   if (exercise.muscleGroup?.includes('有氧')) return true;
-  if (['distance_time', 'time_level', 'swim', 'interval'].includes(exercise.recordingMode || '')) return true;
+  if (exercise.recordingMode === 'distance_time') return true;
   const cardioKeywords = ['跑步', '慢跑', '散步', '走步', '单车', '骑行', '椭圆机', '划船机', '爬楼机', '跳绳', '战绳', '游泳', '开合跳', '健步走'];
   return cardioKeywords.some(k => name.includes(k));
 }
@@ -177,8 +166,6 @@ export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup'
   };
 
   if (isCardio) {
-    if (name.includes('游泳')) return { ...base, recordingMode: 'swim', countInVolume: false, supports1RM: false };
-    if (name.includes('椭圆机') || name.includes('爬楼机')) return { ...base, recordingMode: 'time_level', countInVolume: false, supports1RM: false };
     return { ...base, recordingMode: 'distance_time', countInVolume: false, supports1RM: false };
   }
 
@@ -230,44 +217,7 @@ export interface BodyMetric {
 
 export interface UserProfile {
   id: 'current';
-  gender: 'male' | 'female';
-  age: number;
-  height: number;
   weight: number;
-  activity: number;
-  goal: 'cut' | 'maintain' | 'bulk';
-  calorieAdjustment?: number;
-}
-
-export interface NutritionEntry {
-  id?: number;
-  date: string;
-  name: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  recipeId?: number;
-}
-
-export interface Recipe {
-  id?: number;
-  name: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-}
-
-export interface Supplement {
-  id?: number;
-  name: string;
-}
-
-export interface SupplementCheck {
-  id?: number;
-  supplementId: number;
-  date: string;
 }
 
 export class FitnessDB extends Dexie {
@@ -277,10 +227,6 @@ export class FitnessDB extends Dexie {
   workoutSets!: Table<WorkoutSet>;
   bodyMetrics!: Table<BodyMetric>;
   userProfiles!: Table<UserProfile, 'current'>;
-  nutritionEntries!: Table<NutritionEntry>;
-  recipes!: Table<Recipe>;
-  supplements!: Table<Supplement>;
-  supplementChecks!: Table<SupplementCheck>;
 
   constructor() {
     super('FitnessDB');
@@ -330,6 +276,12 @@ export class FitnessDB extends Dexie {
           distanceMeters: set.distanceMeters ?? (set.distance !== undefined ? Math.round(set.distance * 1000) : undefined)
         });
       }
+    });
+    this.version(5).stores({
+      nutritionEntries: null,
+      recipes: null,
+      supplements: null,
+      supplementChecks: null
     });
   }
 }
@@ -439,7 +391,7 @@ export async function initDB() {
     Object.assign(exercise, exerciseDefaults(exercise));
   }
 
-  await db.transaction('rw', [db.exercises, db.workoutTemplates, db.workoutSets, db.userProfiles, db.supplements], async () => {
+  await db.transaction('rw', [db.exercises, db.workoutTemplates, db.workoutSets, db.userProfiles], async () => {
     const currentExercises = await db.exercises.toArray();
     const currentMap = new Map(currentExercises.map(e => [e.name, e]));
     
@@ -483,7 +435,7 @@ export async function initDB() {
           updated.supports1RM = false;
           shouldUpdate = true;
         }
-        if (!['distance_time', 'time_level', 'swim', 'interval'].includes(updated.recordingMode || '')) {
+        if (updated.recordingMode !== 'distance_time') {
           Object.assign(updated, exerciseDefaults(updated));
           shouldUpdate = true;
         }
@@ -666,30 +618,18 @@ export async function initDB() {
       await db.workoutTemplates.bulkPut(templatesToUpdate);
     }
 
-  if (!await db.userProfiles.get('current')) {
-    let savedProfile: Partial<UserProfile> = {};
-    try {
-      savedProfile = JSON.parse(localStorage.getItem('nutrition_profile') || '{}');
-    } catch {
-      // Ignore corrupt legacy settings and use safe defaults.
+    if (!await db.userProfiles.get('current')) {
+      let savedWeight = 70;
+      try {
+        const savedProfile = JSON.parse(localStorage.getItem('nutrition_profile') || '{}');
+        if (Number(savedProfile.weight)) savedWeight = Number(savedProfile.weight);
+      } catch {
+        // Ignore corrupt legacy settings and use safe defaults.
+      }
+      await db.userProfiles.put({
+        id: 'current',
+        weight: savedWeight
+      });
     }
-    await db.userProfiles.put({
-      id: 'current',
-      gender: savedProfile.gender === 'female' ? 'female' : 'male',
-      age: Number(savedProfile.age) || 25,
-      height: Number(savedProfile.height) || 175,
-      weight: Number(savedProfile.weight) || 70,
-      activity: Number(savedProfile.activity) || 1.2,
-      goal: ['cut', 'maintain', 'bulk'].includes(String(savedProfile.goal))
-        ? savedProfile.goal as UserProfile['goal']
-        : 'maintain'
-    });
-  }
-  const canonicalProfile = await db.userProfiles.get('current');
-  if (canonicalProfile) localStorage.setItem('nutrition_profile', JSON.stringify(canonicalProfile));
-
-  if (await db.supplements.count() === 0) {
-    await db.supplements.bulkAdd([{ name: '肌酸' }, { name: '蛋白粉' }, { name: '复合维生素' }]);
-  }
   });
 }

@@ -100,7 +100,7 @@ function SessionCard({ session, sets, templates, exercises, bodyWeight }: { sess
                   <div key={set.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', opacity: 0.8, padding: '4px 0', borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)' }}>
                     <span>第 {idx + 1} 组</span>
                     <span style={{ flex: 1, textAlign: 'center' }}>{formatRecordedSet(set, exercise)}</span>
-                    <span>{!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '工作')}{set.rpe ? ` · RPE ${set.rpe}` : ''}</span>
+                    <span>{!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}{set.rpe ? ` · RPE ${set.rpe}` : ''}</span>
                   </div>
                 ))}
               </div>

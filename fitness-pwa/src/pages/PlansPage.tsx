@@ -14,14 +14,13 @@ function makeDefaultPlan(exercise: Exercise | undefined, order: number): Planned
   return {
     exerciseId: exercise?.id || 0,
     order,
-    targetSets: mode === 'distance_time' || mode === 'time_level' || mode === 'swim' || mode === 'interval' ? 1 : 3,
+    targetSets: mode === 'distance_time' ? 1 : 3,
     minReps: 8,
     maxReps: 12,
     targetRpe: 8,
-    restSeconds: mode === 'distance_time' || mode === 'time_level' || mode === 'swim' ? 0 : 90,
-    targetDurationSeconds: mode === 'timed_hold' ? 60 : mode === 'distance_time' || mode === 'time_level' || mode === 'swim' ? 1200 : undefined,
-    targetDistanceMeters: mode === 'distance_time' ? 3000 : mode === 'swim' ? 1000 : undefined,
-    targetLevel: mode === 'time_level' ? 5 : undefined
+    restSeconds: mode === 'distance_time' ? 0 : 90,
+    targetDurationSeconds: mode === 'timed_hold' ? 60 : mode === 'distance_time' ? 1200 : undefined,
+    targetDistanceMeters: mode === 'distance_time' ? 3000 : undefined
   };
 }
 
@@ -453,14 +452,12 @@ export function PlansPage() {
                             {mode === 'timed_hold' && (
                               <PlanNumber label="目标秒数" value={plan.targetDurationSeconds || 60} min={5} step={5} onChange={value => updatePlan(ex.id!, { targetDurationSeconds: value })} />
                             )}
-                            {(mode === 'distance_time' || mode === 'time_level' || mode === 'swim') && (
-                              <PlanNumber label="目标分钟" value={Math.round((plan.targetDurationSeconds || 0) / 60)} min={0} onChange={value => updatePlan(ex.id!, { targetDurationSeconds: value * 60 })} />
-                            )}
                             {mode === 'distance_time' && (
-                              <PlanNumber label="目标公里" value={(plan.targetDistanceMeters || 0) / 1000} min={0} step={0.1} onChange={value => updatePlan(ex.id!, { targetDistanceMeters: Math.round(value * 1000) })} />
+                              <>
+                                <PlanNumber label="目标分钟" value={Math.round((plan.targetDurationSeconds || 0) / 60)} min={0} onChange={value => updatePlan(ex.id!, { targetDurationSeconds: value * 60 })} />
+                                <PlanNumber label="目标公里" value={(plan.targetDistanceMeters || 0) / 1000} min={0} step={0.1} onChange={value => updatePlan(ex.id!, { targetDistanceMeters: Math.round(value * 1000) })} />
+                              </>
                             )}
-                            {mode === 'swim' && <PlanNumber label="目标米数" value={plan.targetDistanceMeters || 0} min={0} step={25} onChange={value => updatePlan(ex.id!, { targetDistanceMeters: value })} />}
-                            {mode === 'time_level' && <PlanNumber label="目标等级" value={plan.targetLevel || 0} min={0} onChange={value => updatePlan(ex.id!, { targetLevel: value })} />}
                             <PlanNumber label="休息秒" value={plan.restSeconds} min={0} step={15} onChange={value => updatePlan(ex.id!, { restSeconds: value })} />
                             <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                               <button aria-label="上移动作" onClick={() => moveExercise(ex.id!, -1)}><ArrowUp size={16} /></button>
