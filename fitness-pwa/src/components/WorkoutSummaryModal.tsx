@@ -6,7 +6,7 @@ export interface WorkoutSummaryData {
   totalSets: number;
   completedExercisesCount: number;
   totalExercisesCount: number;
-  newPrs: { exerciseName: string; weight: number; reps: number; estimated1RM: number }[];
+  newPrs: { exerciseName: string; setSummary: string; estimated1RM: number }[];
 }
 
 export function WorkoutSummaryModal({ data, onClose }: { data: WorkoutSummaryData; onClose: () => void }) {
@@ -42,7 +42,7 @@ export function WorkoutSummaryModal({ data, onClose }: { data: WorkoutSummaryDat
           <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px' }}>
             <div style={{ fontSize: '11px', opacity: 0.7 }}>累计训练容量</div>
             <div style={{ fontSize: '20px', fontWeight: 'bold', marginTop: '4px', color: 'var(--success-color)' }}>
-              {data.totalVolumeKg.toLocaleString()} <span style={{ fontSize: '12px' }}>kg</span>
+              {Math.round(data.totalVolumeKg).toLocaleString()} <span style={{ fontSize: '12px' }}>kg</span>
             </div>
           </div>
           <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px' }}>
@@ -75,7 +75,7 @@ export function WorkoutSummaryModal({ data, onClose }: { data: WorkoutSummaryDat
             </div>
             {data.newPrs.map(pr => (
               <div key={pr.exerciseName} style={{ fontSize: '12px', marginTop: '4px' }}>
-                • <strong>{pr.exerciseName}</strong>：{pr.weight}kg × {pr.reps}次 (推测1RM达 <strong>{pr.estimated1RM}kg</strong>)
+                • <strong>{pr.exerciseName}</strong>：{pr.setSummary} (推测1RM达 <strong>{pr.estimated1RM}kg</strong>)
               </div>
             ))}
           </div>

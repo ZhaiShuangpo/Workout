@@ -1,67 +1,113 @@
-import { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, isTimedHoldExercise, type WorkoutSession, type WorkoutSet, type WorkoutTemplate, type Exercise } from '../db';
 import { estimatedOneRepMax, formatRecordedSet, groupSessionSetsByExercise, SET_KIND_LABELS, setVolume } from '../domain/fitness';
 import { downloadBackup, restoreBackup } from '../domain/backup';
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { Activity, Calendar, Zap, Trash2, ChevronDown, ChevronUp, TrendingUp, Flame, Scale, Download, Upload, Moon, Sun } from 'lucide-react';
+import { applyTheme, getInitialTheme, type ThemeMode } from '../domain/theme';
+import { SvgBarChart, SvgLineChart } from '../components/SimpleCharts';
+import { useFeedback } from '../components/FeedbackUI';
+import { Activity, Calendar, Zap, Trash2, ChevronDown, ChevronUp, TrendingUp, Flame, Scale, Download, Upload, Moon, Sun, Edit3 } from 'lucide-react';
 
-function SessionCard({ session, sets, templates, exercises, bodyWeight }: { session: WorkoutSession, sets: WorkoutSet[], templates: WorkoutTemplate[], exercises: Exercise[], bodyWeight: number }) {
+function SessionCard({
+  session,
+  sessionSets,
+  template,
+  exerciseMap,
+  fallbackBodyWeight
+}: {
+  session: WorkoutSession;
+  sessionSets: WorkoutSet[];
+  template: WorkoutTemplate | undefined;
+  exerciseMap: Map<number, Exercise>;
+  fallbackBodyWeight: number;
+}) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const { confirmDialog, promptDialog, toast } = useFeedback();
 
-  // 获取模板与模板名称
-  const template = session.templateId 
-    ? templates?.find(t => t.id === session.templateId)
-    : undefined;
   const templateName = template?.name || (session.templateId ? '未知计划' : '自由训练');
-  
-  // 获取相关组数计算该次训练的总容量（排除有氧运动）
-  const sessionSets = sets?.filter(s => s.sessionId === session.id) || [];
-  const totalVolume = sessionSets.reduce((total, set) => {
-    const exercise = exercises?.find(e => e.id === set.exerciseId);
-    if (exercise?.type === 'cardio') return total;
-    return total + setVolume(set, exercise, session.bodyWeight ?? bodyWeight);
-  }, 0);
+  const effectiveBodyWeight = session.bodyWeight ?? fallbackBodyWeight;
 
-  // 按计划模板顺序及实际做组时间分组，彻底避免 JS 对象数字键自动重排序导致的乱序
-  const orderedExerciseGroups = groupSessionSetsByExercise(sessionSets, template);
+  const totalVolume = useMemo(() => {
+    return sessionSets.reduce((total, set) => {
+      const exercise = exerciseMap.get(set.exerciseId);
+      if (exercise?.type === 'cardio') return total;
+      return total + setVolume(set, exercise, effectiveBodyWeight);
+    }, 0);
+  }, [sessionSets, exerciseMap, effectiveBodyWeight]);
 
-  // 格式化时长
+  const orderedExerciseGroups = useMemo(
+    () => groupSessionSetsByExercise(sessionSets, template),
+    [sessionSets, template]
+  );
+
   let durationStr = '进行中';
+  let currentMins = 0;
   if (session.endTime) {
     const diffMs = new Date(session.endTime).getTime() - new Date(session.startTime).getTime();
-    const diffMins = Math.round(diffMs / 60000);
-    durationStr = `${diffMins} 分钟`;
+    currentMins = Math.max(1, Math.round(diffMs / 60000));
+    durationStr = `${currentMins} 分钟`;
   }
 
   const dateStr = new Date(session.startTime).toLocaleDateString('zh-CN', {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
   });
 
+  const handleEditDuration = async () => {
+    if (!session.id || !session.endTime) return;
+    const input = await promptDialog({
+      title: '修正本次训练时长 (分钟)',
+      placeholder: '输入实际训练分钟数，如 60',
+      defaultValue: String(currentMins)
+    });
+    if (input === null) return;
+    const mins = Math.round(Number(input));
+    if (!Number.isFinite(mins) || mins <= 0 || mins > 600) {
+      toast('请输入 1~600 之间的有效分钟数', 'error');
+      return;
+    }
+    const nextEnd = new Date(new Date(session.startTime).getTime() + mins * 60000);
+    await db.workoutSessions.update(session.id, { endTime: nextEnd });
+    toast('训练时长已更新');
+  };
+
   return (
-    <div style={{
-      backgroundColor: 'var(--surface-color)',
-      padding: '16px',
-      borderRadius: '12px',
-      border: '1px solid var(--border-color)',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '8px'
-    }}>
+    <div
+      style={{
+        backgroundColor: 'var(--surface-color)',
+        padding: '16px',
+        borderRadius: '12px',
+        border: '1px solid var(--border-color)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px'
+      }}
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontWeight: 'bold', fontSize: '16px' }}>{templateName}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span style={{ fontSize: '12px', opacity: 0.7, display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Calendar size={14} /> {dateStr}
           </span>
-          <button 
-            onClick={async (e) => {
+          <button
+            type="button"
+            aria-label="删除训练记录"
+            onClick={async e => {
               e.stopPropagation();
-              if (confirm('确定删除这条训练记录吗？相关的组数数据也会被一并删除。')) {
+              const res = await confirmDialog({
+                title: '删除训练记录',
+                message: '确定删除这条训练记录吗？相关的组数数据也会被一并删除。',
+                confirmText: '删除',
+                danger: true
+              });
+              if (res === 'confirm') {
                 await db.transaction('rw', [db.workoutSets, db.workoutSessions], async () => {
                   await db.workoutSets.where({ sessionId: session.id }).delete();
                   await db.workoutSessions.delete(session.id!);
                 });
+                toast('训练记录已删除', 'info');
               }
             }}
             style={{ background: 'none', border: 'none', color: 'var(--danger-color)', cursor: 'pointer', padding: 0, display: 'flex' }}
@@ -70,18 +116,50 @@ function SessionCard({ session, sets, templates, exercises, bodyWeight }: { sess
           </button>
         </div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', opacity: 0.8 }}>
-        <span>时长: {durationStr}</span>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px', opacity: 0.85 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          时长: {durationStr}
+          {session.endTime && (
+            <button
+              type="button"
+              title="修正训练时长"
+              onClick={handleEditDuration}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--text-color)',
+                opacity: 0.55,
+                cursor: 'pointer',
+                padding: '0 2px',
+                display: 'inline-flex',
+                alignItems: 'center'
+              }}
+            >
+              <Edit3 size={12} />
+            </button>
+          )}
+        </span>
         <span style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>
-          容量: {totalVolume.toLocaleString()} kg
+          容量: {Math.round(totalVolume).toLocaleString()} kg
         </span>
       </div>
 
-      <button 
+      <button
+        type="button"
         onClick={() => setIsExpanded(!isExpanded)}
         style={{
-          background: 'none', border: 'none', color: 'var(--text-color)', opacity: 0.6, cursor: 'pointer',
-          display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '8px 0 0 0', marginTop: '4px', borderTop: '1px dashed var(--border-color)'
+          background: 'none',
+          border: 'none',
+          color: 'var(--text-color)',
+          opacity: 0.6,
+          cursor: 'pointer',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: '8px 0 0 0',
+          marginTop: '4px',
+          borderTop: '1px dashed var(--border-color)'
         }}
       >
         {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
@@ -90,17 +168,40 @@ function SessionCard({ session, sets, templates, exercises, bodyWeight }: { sess
       {isExpanded && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
           {orderedExerciseGroups.map(({ exerciseId, sets: setsArray }) => {
-            const exercise = exercises.find(e => e.id === exerciseId);
+            const exercise = exerciseMap.get(exerciseId);
             const exName = exercise?.name || '未知动作';
             const isCardio = exercise?.type === 'cardio';
             return (
-              <div key={exerciseId} style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', color: 'var(--primary-color)' }}>{exName}</div>
+              <div
+                key={exerciseId}
+                style={{
+                  backgroundColor: 'var(--bg-color)',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)'
+                }}
+              >
+                <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', color: 'var(--primary-color)' }}>
+                  {exName}
+                </div>
                 {setsArray.map((set, idx) => (
-                  <div key={set.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', opacity: 0.8, padding: '4px 0', borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)' }}>
+                  <div
+                    key={set.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '13px',
+                      opacity: 0.85,
+                      padding: '4px 0',
+                      borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)'
+                    }}
+                  >
                     <span>第 {idx + 1} 组</span>
                     <span style={{ flex: 1, textAlign: 'center' }}>{formatRecordedSet(set, exercise)}</span>
-                    <span>{!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}{set.rpe ? ` · RPE ${set.rpe}` : ''}</span>
+                    <span>
+                      {!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}
+                      {set.rpe ? ` · RPE ${set.rpe}` : ''}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -113,26 +214,62 @@ function SessionCard({ session, sets, templates, exercises, bodyWeight }: { sess
 }
 
 export function ProfilePage() {
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
+  const { toast, confirmDialog } = useFeedback();
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('theme', theme);
-  }, [theme]);
+  const handleToggleTheme = () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    applyTheme(next);
+  };
 
   // 从 Dexie 获取数据
-  const sessions = useLiveQuery(() => db.workoutSessions.orderBy('startTime').reverse().toArray());
-  const sets = useLiveQuery(() => db.workoutSets.toArray());
-  const templates = useLiveQuery(() => db.workoutTemplates.toArray());
-  const exercises = useLiveQuery(() => db.exercises.toArray());
+  const sessionsQuery = useLiveQuery(() => db.workoutSessions.orderBy('startTime').reverse().toArray());
+  const setsQuery = useLiveQuery(() => db.workoutSets.toArray());
+  const templatesQuery = useLiveQuery(() => db.workoutTemplates.toArray());
+  const exercisesQuery = useLiveQuery(() => db.exercises.toArray());
   const profile = useLiveQuery(() => db.userProfiles.get('current'));
+
+  const sessions = useMemo(() => sessionsQuery || [], [sessionsQuery]);
+  const sets = useMemo(() => setsQuery || [], [setsQuery]);
+  const templates = useMemo(() => templatesQuery || [], [templatesQuery]);
+  const exercises = useMemo(() => exercisesQuery || [], [exercisesQuery]);
+
+  // 预构建 O(1) 查找哈希表，消除渲染时 O(N*M) 重复遍历
+  const exerciseMap = useMemo(() => {
+    const map = new Map<number, Exercise>();
+    for (const ex of exercises) {
+      if (ex.id !== undefined) map.set(ex.id, ex);
+    }
+    return map;
+  }, [exercises]);
+
+  const templateMap = useMemo(() => {
+    const map = new Map<number, WorkoutTemplate>();
+    for (const tpl of templates) {
+      if (tpl.id !== undefined) map.set(tpl.id, tpl);
+    }
+    return map;
+  }, [templates]);
+
+  const setsBySessionMap = useMemo(() => {
+    const map = new Map<number, WorkoutSet[]>();
+    for (const s of sets) {
+      let bucket = map.get(s.sessionId);
+      if (!bucket) {
+        bucket = [];
+        map.set(s.sessionId, bucket);
+      }
+      bucket.push(s);
+    }
+    return map;
+  }, [sets]);
+
+  const completedSessions = useMemo(() => sessions.filter(s => s.endTime), [sessions]);
 
   const [chartType, setChartType] = useState<'1rm' | 'volume'>('1rm');
   const [selectedExerciseId, setSelectedExerciseId] = useState<number>(0);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(15);
 
   // 体重追踪相关
   const bodyMetrics = useLiveQuery(() => db.bodyMetrics.orderBy('date').reverse().toArray());
@@ -150,7 +287,7 @@ export function ProfilePage() {
   const handleSaveWeight = async () => {
     const w = parseFloat(inputWeight);
     if (isNaN(w) || w <= 0 || w > 350) {
-      alert('请输入有效的体重数值 (kg)');
+      toast('请输入有效的体重数值 (kg)', 'error');
       return;
     }
     const today = new Date();
@@ -168,46 +305,60 @@ export function ProfilePage() {
       } else {
         await db.bodyMetrics.add({ date: today, weight: w });
       }
-      if (profile) await db.userProfiles.update('current', { weight: w });
+      await db.userProfiles.put({ id: 'current', weight: w });
     });
 
-    alert('今日体重已记录！');
+    toast('今日体重已记录！');
   };
 
-  const handleRestore = async (file: File | undefined) => {
-    if (!file || !confirm('恢复备份会替换当前设备上的全部健身数据，确定继续吗？')) return;
+  const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.currentTarget.value = ''; // 重置 input 以支持重复选择同一备份文件
+    if (!file) return;
+
+    const res = await confirmDialog({
+      title: '恢复备份数据',
+      message: '恢复备份会替换当前设备上的全部健身数据，确定继续吗？',
+      confirmText: '确认恢复',
+      danger: true
+    });
+    if (res !== 'confirm') return;
+
     try {
       await restoreBackup(file);
-      alert('数据恢复成功');
+      toast('数据恢复成功');
     } catch (error) {
-      alert(error instanceof Error ? error.message : '数据恢复失败');
+      toast(error instanceof Error ? error.message : '数据恢复失败', 'error');
     }
   };
 
-  // 核心统计指标汇总 (Core Statistics Summary)
+  // 核心统计指标汇总（严格统计已完成的会话，并使用当次训练保存的历史体重基准）
   const coreStats = useMemo(() => {
-    const completedSessions = sessions?.filter(s => s.endTime) || [];
     const totalCount = completedSessions.length;
 
     let totalDurationMs = 0;
-    for (const s of completedSessions) {
-      totalDurationMs += new Date(s.endTime!).getTime() - new Date(s.startTime).getTime();
-    }
-    const totalHours = Math.round(totalDurationMs / (1000 * 60 * 60) * 10) / 10;
+    let totalVolumeKg = 0;
 
-    const totalVolumeKg = (sets || []).reduce((sum, set) => {
-      const ex = exercises?.find(e => e.id === set.exerciseId);
-      if (ex?.type === 'cardio') return sum;
-      return sum + setVolume(set, ex, bodyWeight);
-    }, 0);
+    for (const s of completedSessions) {
+      totalDurationMs += Math.max(0, new Date(s.endTime!).getTime() - new Date(s.startTime).getTime());
+      const sessionSets = setsBySessionMap.get(s.id!) || [];
+      const sessionWeight = s.bodyWeight ?? bodyWeight;
+      for (const set of sessionSets) {
+        const ex = exerciseMap.get(set.exerciseId);
+        if (ex?.type === 'cardio') continue;
+        totalVolumeKg += setVolume(set, ex, sessionWeight);
+      }
+    }
+
+    const totalHours = Math.round((totalDurationMs / (1000 * 60 * 60)) * 10) / 10;
 
     return {
       totalCount,
       totalHours,
-      totalVolumeKg,
+      totalVolumeKg: Math.round(totalVolumeKg),
       bodyWeight
     };
-  }, [sessions, sets, exercises, bodyWeight]);
+  }, [completedSessions, setsBySessionMap, exerciseMap, bodyWeight]);
 
   // 出勤热力图数据 (18 周)
   const heatmapData = useMemo(() => {
@@ -224,34 +375,34 @@ export function ProfilePage() {
     }
 
     const counts: Record<string, number> = {};
-    if (sessions) {
-      sessions.forEach(s => {
-        if (s.endTime) {
-          const date = new Date(s.startTime);
-          const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-          counts[dateStr] = (counts[dateStr] || 0) + 1;
-        }
-      });
+    for (const s of completedSessions) {
+      const date = new Date(s.startTime);
+      const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      counts[dateStr] = (counts[dateStr] || 0) + 1;
     }
 
     return { days, counts };
-  }, [sessions]);
+  }, [completedSessions]);
 
   // 动作筛选（用于 1RM 走势图，排除有氧和纯静态时长保持动作）
   const strengthExercisesWithData = useMemo(() => {
-    if (!exercises || !sets) return [];
-    const exerciseIdsWithSets = new Set(sets.map(s => s.exerciseId));
-    return exercises.filter(e => 
-      exerciseIdsWithSets.has(e.id!) && 
-      e.type !== 'cardio' && 
-      e.recordingMode !== 'timed_hold' &&
-      !isTimedHoldExercise(e)
+    if (exercises.length === 0 || sets.length === 0) return [];
+    const completedSessionIds = new Set(completedSessions.map(s => s.id));
+    const exerciseIdsWithSets = new Set(
+      sets.filter(s => completedSessionIds.has(s.sessionId) && s.setKind !== 'warmup').map(s => s.exerciseId)
     );
-  }, [exercises, sets]);
+    return exercises.filter(
+      e =>
+        exerciseIdsWithSets.has(e.id!) &&
+        e.type !== 'cardio' &&
+        e.recordingMode !== 'timed_hold' &&
+        !isTimedHoldExercise(e)
+    );
+  }, [exercises, sets, completedSessions]);
 
   const defaultExerciseId = useMemo(() => {
     if (strengthExercisesWithData.length === 0) return 0;
-    const coreLifts = ["杠铃平板卧推", "杠铃深蹲 (高杠)", "硬拉 (传统)", "杠铃深蹲", "杠铃卧推", "硬拉", "哑铃卧推"];
+    const coreLifts = ['杠铃平板卧推', '杠铃深蹲 (高杠)', '硬拉 (传统)', '杠铃深蹲', '杠铃卧推', '硬拉', '哑铃平板卧推'];
     for (const lift of coreLifts) {
       const found = strengthExercisesWithData.find(e => e.name === lift);
       if (found) return found.id!;
@@ -262,84 +413,73 @@ export function ProfilePage() {
   const activeExerciseId = strengthExercisesWithData.some(e => e.id === selectedExerciseId)
     ? selectedExerciseId
     : defaultExerciseId;
-  const selectedExObj = exercises?.find(e => e.id === activeExerciseId);
+  const selectedExObj = exerciseMap.get(activeExerciseId);
 
-  // 1RM 趋势折线图数据
+  // 1RM 趋势折线图数据（按时间升序，严格使用当次历史体重）
   const oneRepMaxData = useMemo(() => {
-    if (!sessions || !sets || !activeExerciseId) return [];
+    if (!activeExerciseId || completedSessions.length === 0) return [];
+    const exercise = exerciseMap.get(activeExerciseId);
+    const points: { date: Date; value: number }[] = [];
 
-    const sessionMap = new Map<number, WorkoutSession>();
-    sessions.forEach(s => {
-      if (s.id !== undefined) sessionMap.set(s.id, s);
-    });
-
-    const exerciseSets = sets.filter(s => s.exerciseId === activeExerciseId && s.sessionId && sessionMap.has(s.sessionId));
-    const setsBySession: Record<number, WorkoutSet[]> = {};
-    exerciseSets.forEach(set => {
-      if (!setsBySession[set.sessionId]) setsBySession[set.sessionId] = [];
-      setsBySession[set.sessionId].push(set);
-    });
-
-    const dataPoints = Object.entries(setsBySession).map(([sessIdStr, setsArray]) => {
-      const sessId = Number(sessIdStr);
-      const session = sessionMap.get(sessId)!;
+    for (const session of completedSessions) {
+      const sessionSets = setsBySessionMap.get(session.id!) || [];
       const effectiveSessionBodyWeight = session.bodyWeight ?? bodyWeight ?? 70;
-      const max1RM = setsArray.reduce((max, set) => {
-        const exercise = exercises?.find(item => item.id === set.exerciseId);
-        const value = estimatedOneRepMax(set, exercise, effectiveSessionBodyWeight);
-        return value === null ? max : Math.max(max, value);
-      }, 0);
+      let max1RM = 0;
+      for (const set of sessionSets) {
+        if (set.exerciseId !== activeExerciseId) continue;
+        const val = estimatedOneRepMax(set, exercise, effectiveSessionBodyWeight);
+        if (val !== null && val > max1RM) max1RM = val;
+      }
+      if (max1RM > 0) {
+        points.push({
+          date: new Date(session.startTime),
+          value: Math.round(max1RM * 10) / 10
+        });
+      }
+    }
 
-      return {
-        date: new Date(session.startTime),
-        r1rm: Math.round(max1RM * 10) / 10
-      };
-    });
+    points.sort((a, b) => a.date.getTime() - b.date.getTime());
+    return points.map(p => ({
+      label: `${p.date.getMonth() + 1}/${p.date.getDate()}`,
+      value: p.value
+    }));
+  }, [activeExerciseId, completedSessions, exerciseMap, setsBySessionMap, bodyWeight]);
 
-    dataPoints.sort((a, b) => a.date.getTime() - b.date.getTime());
-    return dataPoints
-      .filter(dp => dp.r1rm > 0)
-      .map(dp => {
-        const d = dp.date;
-        return {
-          dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
-          '1RM (kg)': dp.r1rm
-        };
-      });
-  }, [sessions, sets, activeExerciseId, bodyWeight, exercises]);
-
-  // 最近 7 次训练容量柱状图数据
+  // 最近 7 次训练容量柱状图数据（严格使用各场训练保存的当次体重）
   const volumeChartData = useMemo(() => {
-    if (!sessions || !sets) return [];
-    const completedSessions = sessions.filter(s => s.endTime).slice(0, 7).reverse();
-
-    return completedSessions.map(session => {
-      const sessionSets = sets.filter(set => set.sessionId === session.id);
+    const recent = completedSessions.slice(0, 7).reverse();
+    return recent.map(session => {
+      const sessionSets = setsBySessionMap.get(session.id!) || [];
+      const effectiveSessionWeight = session.bodyWeight ?? bodyWeight;
       const volume = sessionSets.reduce((total, set) => {
-        const exercise = exercises?.find(e => e.id === set.exerciseId);
+        const exercise = exerciseMap.get(set.exerciseId);
         if (exercise?.type === 'cardio') return total;
-        return total + setVolume(set, exercise, bodyWeight);
+        return total + setVolume(set, exercise, effectiveSessionWeight);
       }, 0);
 
       const d = new Date(session.startTime);
       return {
-        dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
-        '训练容量 (kg)': volume
+        label: `${d.getMonth() + 1}/${d.getDate()}`,
+        value: Math.round(volume)
       };
     });
-  }, [sessions, sets, bodyWeight, exercises]);
+  }, [completedSessions, setsBySessionMap, exerciseMap, bodyWeight]);
 
   // 体重走势折线图数据
   const weightTrendData = useMemo(() => {
-    const sorted = [...bodyMetricsList].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()).slice(-10);
+    const sorted = [...bodyMetricsList]
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      .slice(-12);
     return sorted.map(m => {
       const d = new Date(m.date);
       return {
-        dateStr: `${d.getMonth() + 1}/${d.getDate()}`,
-        '体重 (kg)': m.weight
+        label: `${d.getMonth() + 1}/${d.getDate()}`,
+        value: m.weight
       };
     });
   }, [bodyMetricsList]);
+
+  const visibleSessions = sessions.slice(0, visibleHistoryCount);
 
   return (
     <div style={{ padding: '20px' }}>
@@ -349,27 +489,47 @@ export function ProfilePage() {
           <Activity size={24} color="var(--primary-color)" /> 数据统计
         </h2>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button aria-label="切换明暗主题" title="切换明暗主题" onClick={() => setTheme(v => v === 'dark' ? 'light' : 'dark')} style={iconButtonStyle}>
+          <button
+            type="button"
+            aria-label="切换明暗主题"
+            title="切换明暗主题"
+            onClick={handleToggleTheme}
+            style={iconButtonStyle}
+          >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <button aria-label="导出数据" title="导出数据" onClick={downloadBackup} style={iconButtonStyle}>
+          <button
+            type="button"
+            aria-label="导出数据"
+            title="导出数据"
+            onClick={() => {
+              void downloadBackup().then(() => toast('备份已导出'));
+            }}
+            style={iconButtonStyle}
+          >
             <Download size={17} />
           </button>
-          <label aria-label="导入数据" title="导入数据" style={{ ...iconButtonStyle, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+          <label
+            aria-label="导入数据"
+            title="导入数据"
+            style={{ ...iconButtonStyle, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+          >
             <Upload size={17} />
-            <input type="file" accept="application/json" hidden onChange={e => handleRestore(e.target.files?.[0])} />
+            <input type="file" accept="application/json" hidden onChange={handleRestore} />
           </label>
         </div>
       </div>
 
-      {/* 【核心概览看板】4项关键数据一目了然 */}
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        borderRadius: '16px',
-        padding: '16px',
-        border: '1px solid var(--border-color)',
-        marginBottom: '20px'
-      }}>
+      {/* 核心概览看板 */}
+      <div
+        style={{
+          backgroundColor: 'var(--surface-color)',
+          borderRadius: '16px',
+          padding: '16px',
+          border: '1px solid var(--border-color)',
+          marginBottom: '20px'
+        }}
+      >
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
           <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
             <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>累计训练</div>
@@ -380,8 +540,8 @@ export function ProfilePage() {
           <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
             <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>累计总容量</div>
             <div style={{ fontSize: '22px', fontWeight: 'bold', color: 'var(--success-color)' }}>
-              {coreStats.totalVolumeKg >= 10000 
-                ? `${(coreStats.totalVolumeKg / 1000).toFixed(1)} 吨` 
+              {coreStats.totalVolumeKg >= 10000
+                ? `${(coreStats.totalVolumeKg / 1000).toFixed(1)} 吨`
                 : `${coreStats.totalVolumeKg.toLocaleString()} kg`}
             </div>
           </div>
@@ -400,47 +560,68 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* 【训练出勤墙】 */}
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        padding: '16px',
-        borderRadius: '16px',
-        border: '1px solid var(--border-color)',
-        marginBottom: '20px'
-      }}>
+      {/* 训练出勤墙 */}
+      <div
+        style={{
+          backgroundColor: 'var(--surface-color)',
+          padding: '16px',
+          borderRadius: '16px',
+          border: '1px solid var(--border-color)',
+          marginBottom: '20px'
+        }}
+      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
           <h3 style={{ margin: 0, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Flame size={18} color="#f97316" /> 训练出勤打卡 (近 18 周)
           </h3>
-          <span style={{ fontSize: '11px', opacity: 0.6 }}>出勤天数: {Object.keys(heatmapData.counts).length} 天</span>
+          <span style={{ fontSize: '11px', opacity: 0.6 }}>累计出勤: {Object.keys(heatmapData.counts).length} 天</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', overflowX: 'auto', paddingBottom: '4px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '88px', fontSize: '10px', opacity: 0.6, marginRight: '8px', textAlign: 'right', flexShrink: 0 }}>
-            <span>日</span><span>二</span><span>四</span><span>六</span>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              height: '88px',
+              fontSize: '10px',
+              opacity: 0.6,
+              marginRight: '8px',
+              textAlign: 'right',
+              flexShrink: 0
+            }}
+          >
+            <span>日</span>
+            <span>二</span>
+            <span>四</span>
+            <span>六</span>
           </div>
-          <div style={{
-            display: 'grid',
-            gridTemplateRows: 'repeat(7, 10px)',
-            gridAutoFlow: 'column',
-            gridAutoColumns: '10px',
-            gap: '3px'
-          }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateRows: 'repeat(7, 10px)',
+              gridAutoFlow: 'column',
+              gridAutoColumns: '10px',
+              gap: '3px'
+            }}
+          >
             {heatmapData.days.map((day, idx) => {
               const dateStr = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
               const cnt = heatmapData.counts[dateStr] || 0;
               const isFuture = day.getTime() > new Date().setHours(23, 59, 59, 999);
-              
+
               let bgColor = 'var(--bg-color)';
               if (cnt === 1) bgColor = 'rgba(37, 99, 235, 0.45)';
               else if (cnt >= 2) bgColor = 'var(--primary-color)';
 
               const readableDate = `${day.getMonth() + 1}月${day.getDate()}日`;
               return (
-                <div 
+                <div
                   key={idx}
                   title={isFuture ? undefined : `${readableDate}: ${cnt} 次训练`}
                   style={{
-                    width: '10px', height: '10px', borderRadius: '2px',
+                    width: '10px',
+                    height: '10px',
+                    borderRadius: '2px',
                     backgroundColor: isFuture ? 'transparent' : bgColor
                   }}
                 />
@@ -450,172 +631,208 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* 【力量进阶与容量趋势】 */}
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        padding: '16px',
-        borderRadius: '16px',
-        border: '1px solid var(--border-color)',
-        marginBottom: '20px'
-      }}>
-        {/* 切换 Tab */}
+      {/* 力量进阶与容量趋势（轻量自绘 SVG 图表） */}
+      <div
+        style={{
+          backgroundColor: 'var(--surface-color)',
+          padding: '16px',
+          borderRadius: '16px',
+          border: '1px solid var(--border-color)',
+          marginBottom: '20px'
+        }}
+      >
         <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', backgroundColor: 'var(--bg-color)', padding: '4px', borderRadius: '10px' }}>
           <button
+            type="button"
             onClick={() => setChartType('1rm')}
             style={{
-              flex: 1, padding: '8px', borderRadius: '8px', border: 'none',
+              flex: 1,
+              padding: '8px',
+              borderRadius: '8px',
+              border: 'none',
               backgroundColor: chartType === '1rm' ? 'var(--primary-color)' : 'transparent',
               color: chartType === '1rm' ? '#fff' : 'var(--text-color)',
-              fontWeight: 'bold', fontSize: '13px', cursor: 'pointer',
-              display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px'
+              fontWeight: 'bold',
+              fontSize: '13px',
+              cursor: 'pointer',
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: '6px'
             }}
           >
             <TrendingUp size={15} /> 力量估算 (1RM)
           </button>
           <button
+            type="button"
             onClick={() => setChartType('volume')}
             style={{
-              flex: 1, padding: '8px', borderRadius: '8px', border: 'none',
+              flex: 1,
+              padding: '8px',
+              borderRadius: '8px',
+              border: 'none',
               backgroundColor: chartType === 'volume' ? 'var(--primary-color)' : 'transparent',
               color: chartType === 'volume' ? '#fff' : 'var(--text-color)',
-              fontWeight: 'bold', fontSize: '13px', cursor: 'pointer',
-              display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px'
+              fontWeight: 'bold',
+              fontSize: '13px',
+              cursor: 'pointer',
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: '6px'
             }}
           >
             <Zap size={15} /> 训练容量 (Volume)
           </button>
         </div>
 
-        {/* 1RM 动作选择器 */}
-        {chartType === '1rm' && (
-          <div style={{ marginBottom: '14px' }}>
+        {chartType === '1rm' && strengthExercisesWithData.length > 0 && (
+          <div style={{ marginBottom: '12px' }}>
             <select
               value={activeExerciseId}
-              onChange={(e) => setSelectedExerciseId(Number(e.target.value))}
+              onChange={e => setSelectedExerciseId(Number(e.target.value))}
               style={{
-                width: '100%', padding: '8px 12px', fontSize: '14px', borderRadius: '8px',
-                border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-color)',
-                color: 'var(--text-color)', outline: 'none'
+                width: '100%',
+                padding: '8px 12px',
+                fontSize: '14px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-color)',
+                color: 'var(--text-color)',
+                outline: 'none'
               }}
             >
               {strengthExercisesWithData.map(ex => (
-                <option key={ex.id} value={ex.id}>{ex.name}</option>
+                <option key={ex.id} value={ex.id}>
+                  {ex.name}
+                </option>
               ))}
             </select>
           </div>
         )}
 
-        {/* 图表绘制 */}
         {chartType === '1rm' ? (
           oneRepMaxData.length > 0 ? (
-            <div style={{ width: '100%', height: '190px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={oneRepMaxData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                  <XAxis dataKey="dateStr" tick={{ fill: 'var(--text-color)', fontSize: 11, opacity: 0.7 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={['auto', 'auto']} tick={{ fill: 'var(--text-color)', fontSize: 11, opacity: 0.7 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ backgroundColor: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
-                  <Line type="monotone" dataKey="1RM (kg)" stroke="var(--primary-color)" strokeWidth={3} dot={{ fill: 'var(--primary-color)', r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            <SvgLineChart data={oneRepMaxData} height={185} color="var(--primary-color)" unit="kg" seriesName="1RM" />
           ) : (
             <p style={{ opacity: 0.6, textAlign: 'center', fontSize: '13px', margin: '30px 0' }}>
-              {selectedExObj ? `暂无 ${selectedExObj.name} 的正式组数据，去完成一组后即可查看！` : '暂无动作数据'}
+              {selectedExObj ? `暂无 ${selectedExObj.name} 的正式组数据，完成训练后自动生成曲线` : '暂无力量正式组数据'}
             </p>
           )
+        ) : volumeChartData.length > 0 ? (
+          <SvgBarChart data={volumeChartData} height={185} color="var(--primary-color)" unit="kg" seriesName="容量" />
         ) : (
-          volumeChartData.length > 0 ? (
-            <div style={{ width: '100%', height: '190px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={volumeChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                  <XAxis dataKey="dateStr" tick={{ fill: 'var(--text-color)', fontSize: 11, opacity: 0.7 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: 'var(--text-color)', fontSize: 11, opacity: 0.7 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ backgroundColor: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
-                  <Bar dataKey="训练容量 (kg)" fill="var(--primary-color)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <p style={{ opacity: 0.6, textAlign: 'center', fontSize: '13px', margin: '30px 0' }}>完成训练后自动展示最近 7 次容量变化。</p>
-          )
+          <p style={{ opacity: 0.6, textAlign: 'center', fontSize: '13px', margin: '30px 0' }}>
+            完成训练后自动展示最近 7 次容量变化。
+          </p>
         )}
       </div>
 
-      {/* 【极简体重记录与趋势】 */}
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        padding: '16px',
-        borderRadius: '16px',
-        border: '1px solid var(--border-color)',
-        marginBottom: '20px'
-      }}>
+      {/* 极简体重记录与趋势 */}
+      <div
+        style={{
+          backgroundColor: 'var(--surface-color)',
+          padding: '16px',
+          borderRadius: '16px',
+          border: '1px solid var(--border-color)',
+          marginBottom: '20px'
+        }}
+      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
           <h3 style={{ margin: 0, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Scale size={18} color="var(--primary-color)" /> 体重记录
           </h3>
-          <span style={{ fontSize: '12px', opacity: 0.7 }}>当前: <strong>{bodyWeight} kg</strong></span>
+          <span style={{ fontSize: '12px', opacity: 0.7 }}>
+            当前: <strong>{bodyWeight} kg</strong>
+          </span>
         </div>
 
-        {/* 极简一行快速记体重 */}
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: weightTrendData.length > 1 ? '12px' : 0 }}>
           <input
             type="number"
+            inputMode="decimal"
             step="0.1"
             placeholder="输入今日体重 (kg)"
             value={inputWeight}
             onChange={e => setInputWeight(e.target.value)}
             style={{
-              flex: 1, padding: '10px 12px', borderRadius: '8px',
-              border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-color)',
-              color: 'var(--text-color)', fontSize: '14px', outline: 'none'
+              flex: 1,
+              padding: '10px 12px',
+              borderRadius: '8px',
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-color)',
+              color: 'var(--text-color)',
+              fontSize: '14px',
+              outline: 'none'
             }}
           />
           <button
+            type="button"
             onClick={handleSaveWeight}
             style={{
-              padding: '10px 18px', backgroundColor: 'var(--primary-color)', color: '#fff',
-              border: 'none', borderRadius: '8px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer'
+              padding: '10px 18px',
+              backgroundColor: 'var(--primary-color)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '8px',
+              fontWeight: 'bold',
+              fontSize: '13px',
+              cursor: 'pointer'
             }}
           >
             保存打卡
           </button>
         </div>
 
-        {/* 体重走势小折线 */}
         {weightTrendData.length > 1 && (
-          <div style={{ width: '100%', height: '140px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={weightTrendData} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-color)" />
-                <XAxis dataKey="dateStr" tick={{ fill: 'var(--text-color)', fontSize: 10, opacity: 0.6 }} axisLine={false} tickLine={false} />
-                <YAxis domain={['auto', 'auto']} tick={{ fill: 'var(--text-color)', fontSize: 10, opacity: 0.6 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ backgroundColor: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '8px' }} />
-                <Line type="monotone" dataKey="体重 (kg)" stroke="#10b981" strokeWidth={2} dot={{ fill: '#10b981', r: 3 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          <SvgLineChart data={weightTrendData} height={140} color="#10b981" unit="kg" seriesName="体重" />
         )}
       </div>
 
-      {/* 【训练历史流水】 */}
+      {/* 训练历史流水（分页按需渲染） */}
       <div>
-        <h3 style={{ margin: '0 0 14px 0', fontSize: '16px' }}>训练历史</h3>
-        {(!sessions || sessions.length === 0) ? (
-          <p style={{ opacity: 0.6, textAlign: 'center', marginTop: '30px', fontSize: '14px' }}>暂无训练记录，快去流汗吧！</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+          <h3 style={{ margin: 0, fontSize: '16px' }}>训练历史</h3>
+          {sessions.length > 0 && (
+            <span style={{ fontSize: '12px', opacity: 0.6 }}>共 {sessions.length} 条记录</span>
+          )}
+        </div>
+        {sessions.length === 0 ? (
+          <p style={{ opacity: 0.6, textAlign: 'center', marginTop: '30px', fontSize: '14px' }}>
+            暂无训练记录，快去流汗吧！
+          </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {sessions.map(session => (
-              <SessionCard 
-                key={session.id} 
-                session={session} 
-                sets={sets || []} 
-                templates={templates || []} 
-                exercises={exercises || []} 
-                bodyWeight={bodyWeight} 
+            {visibleSessions.map(session => (
+              <SessionCard
+                key={session.id}
+                session={session}
+                sessionSets={setsBySessionMap.get(session.id!) || []}
+                template={session.templateId ? templateMap.get(session.templateId) : undefined}
+                exerciseMap={exerciseMap}
+                fallbackBodyWeight={bodyWeight}
               />
             ))}
+
+            {sessions.length > visibleHistoryCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleHistoryCount(prev => prev + 15)}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--surface-color)',
+                  color: 'var(--primary-color)',
+                  fontSize: '13px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer'
+                }}
+              >
+                加载更多历史记录 (剩余 {sessions.length - visibleHistoryCount} 条)
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -623,7 +840,7 @@ export function ProfilePage() {
   );
 }
 
-const iconButtonStyle = {
+const iconButtonStyle: React.CSSProperties = {
   border: '1px solid var(--border-color)',
   borderRadius: '7px',
   padding: '7px',

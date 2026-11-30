@@ -4,6 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Exercise, type PlannedExercise, type WorkoutTemplate } from '../db';
 import { TechniqueCueModal } from '../components/TechniqueCueModal';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { SmartNumberInput } from '../components/SmartNumberInput';
+import { useFeedback } from '../components/FeedbackUI';
 import { Plus, Check, Dumbbell, Calendar as CalendarIcon, Edit2, Trash2, Copy, ArrowUp, ArrowDown, Play, Info } from 'lucide-react';
 
 const WEEK_DAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -26,6 +28,7 @@ function makeDefaultPlan(exercise: Exercise | undefined, order: number): Planned
 
 export function PlansPage() {
   const navigate = useNavigate();
+  const { toast, confirmDialog } = useFeedback();
   const [activeTab, setActiveTab] = useState<'templates' | 'library'>('templates');
   const [isCreating, setIsCreating] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState('');
@@ -52,10 +55,16 @@ export function PlansPage() {
   const handleStartWorkoutFromTemplate = async (templateId: number) => {
     const latest = await db.workoutSessions.orderBy('startTime').last();
     if (latest && !latest.endTime) {
-      if (confirm('当前已有进行中的训练，是否直接前往训练界面继续？')) {
+      const choice = await confirmDialog({
+        title: '已有进行中的训练',
+        message: '当前有一场尚未结束的训练，是否直接前往继续？',
+        confirmText: '前往继续',
+        cancelText: '暂不'
+      });
+      if (choice === 'confirm') {
         navigate('/');
-        return;
       }
+      return;
     }
     await db.workoutSessions.add({
       templateId,
@@ -63,16 +72,17 @@ export function PlansPage() {
       notes: '',
       bodyWeight: profile?.weight
     });
+    localStorage.setItem('workout_needsHydrateSession', '1');
     navigate('/');
   };
 
   const handleSaveTemplate = async () => {
     if (!newTemplateName.trim()) {
-      alert('请输入模板名称');
+      toast('请输入计划名称', 'error');
       return;
     }
     if (selectedExerciseIds.length === 0) {
-      alert('请至少选择一个动作');
+      toast('请至少选择一个动作', 'error');
       return;
     }
 
@@ -82,7 +92,7 @@ export function PlansPage() {
       order
     }));
     if (plannedExercises.some(item => item.minReps > item.maxReps || (item.targetRpe !== undefined && (item.targetRpe < 5 || item.targetRpe > 10)))) {
-      alert('请检查计划参数：最低次数不能超过最高次数，目标 RPE 应为 5-10');
+      toast('最低次数不能超过最高次数', 'error');
       return;
     }
 
@@ -93,6 +103,7 @@ export function PlansPage() {
         scheduledDays: selectedDays,
         exercises: plannedExercises,
       });
+      toast('计划已更新');
     } else {
       await db.workoutTemplates.add({
         name: newTemplateName.trim(),
@@ -100,6 +111,7 @@ export function PlansPage() {
         scheduledDays: selectedDays,
         exercises: plannedExercises,
       });
+      toast('新计划已保存');
     }
 
     setIsCreating(false);
@@ -120,8 +132,15 @@ export function PlansPage() {
   };
 
   const handleDeleteTemplate = async (id: number) => {
-    if (confirm('确定要删除这个计划模板吗？')) {
+    const res = await confirmDialog({
+      title: '删除计划模板',
+      message: '确定要删除这个计划模板吗？（不影响已完成的训练历史）',
+      confirmText: '删除',
+      danger: true
+    });
+    if (res === 'confirm') {
       await db.workoutTemplates.delete(id);
+      toast('计划已删除', 'info');
     }
   };
 
@@ -598,7 +617,18 @@ export function PlansPage() {
                     </button>
                     <button
                       aria-label={`删除${ex.name}`}
-                      onClick={() => confirm('删除自定义动作会让已有历史显示为未知动作，确定继续吗？') && db.exercises.delete(ex.id!)}
+                      onClick={async () => {
+                        const res = await confirmDialog({
+                          title: '删除自定义动作',
+                          message: '删除自定义动作会让已有历史显示为未知动作，确定继续吗？',
+                          confirmText: '确认删除',
+                          danger: true
+                        });
+                        if (res === 'confirm') {
+                          await db.exercises.delete(ex.id!);
+                          toast('动作已删除', 'info');
+                        }
+                      }}
                       style={{
                         border: 'none', background: 'none', color: 'var(--danger-color)',
                         cursor: 'pointer', padding: '3px', display: 'flex', alignItems: 'center'
@@ -639,14 +669,23 @@ function PlanNumber({ label, value, onChange, min = 1, step = 1 }: { label: stri
   return (
     <label style={{ fontSize: '10px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
       {label}
-      <input
-        aria-label={label}
-        type="number"
+      <SmartNumberInput
+        ariaLabel={label}
         min={min}
         step={step}
         value={value}
-        onChange={event => onChange(Math.max(min, Number(event.target.value) || min))}
-        style={{ width: '100%', minWidth: 0, padding: '5px', borderRadius: '5px', border: 'none' }}
+        onChange={onChange}
+        style={{
+          width: '100%',
+          minWidth: 0,
+          padding: '5px 6px',
+          borderRadius: '5px',
+          border: 'none',
+          backgroundColor: 'rgba(255, 255, 255, 0.95)',
+          color: '#111827',
+          fontSize: '13px',
+          fontWeight: 'bold'
+        }}
       />
     </label>
   );

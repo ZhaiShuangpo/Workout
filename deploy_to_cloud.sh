@@ -24,7 +24,7 @@ scp -r "$LOCAL_DIST" "$SERVER_USER@$SERVER_IP:~/fitness-app-$RELEASE_ID"
 
 echo -e "\n[2/2] 正在服务器上配置并替换 Nginx 网页目录..."
 echo "⚠️  注意：此处可能需要您再次输入一次密码。"
-ssh "$SERVER_USER@$SERVER_IP" "mkdir -p '$REMOTE_RELEASE' /var/www/html && cp -a /var/www/html/. '$REMOTE_RELEASE.previous' 2>/dev/null || true; cp -a ~/fitness-app-$RELEASE_ID/. '$REMOTE_RELEASE/'; cp -a '$REMOTE_RELEASE'/. /var/www/html/; rm -rf ~/fitness-app-$RELEASE_ID"
+ssh "$SERVER_USER@$SERVER_IP" "mkdir -p '$REMOTE_RELEASE' /var/www/html && cp -a /var/www/html/. '$REMOTE_RELEASE.previous' 2>/dev/null || true; cp -a ~/fitness-app-$RELEASE_ID/. '$REMOTE_RELEASE/'; rm -rf /var/www/html/assets && cp -a '$REMOTE_RELEASE'/. /var/www/html/; rm -rf ~/fitness-app-$RELEASE_ID"
 
 if [ -n "$FITNESS_DOMAIN" ]; then
     SSL_CERT_PATH="${FITNESS_SSL_CERT:-/etc/letsencrypt/live/$FITNESS_DOMAIN/fullchain.pem}"

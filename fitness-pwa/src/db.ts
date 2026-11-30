@@ -67,6 +67,12 @@ export interface WorkoutSet {
   distanceMeters?: number;
   setKind?: 'warmup' | 'working';
   loadType?: Exercise['loadType'];
+  createdAt?: number; // 记录时间戳 (ms)，用于识别训练挂机与精准结算时长
+}
+
+export function isBarbellExercise(exercise: Pick<Exercise, 'name' | 'equipment'> | undefined): boolean {
+  if (!exercise) return false;
+  return exercise.equipment === '杠铃' || exercise.name.includes('杠铃') || exercise.name.includes('硬拉');
 }
 
 export function isCardioExercise(exercise: Pick<Exercise, 'name' | 'muscleGroup' | 'type' | 'recordingMode'> | undefined): boolean {
@@ -111,7 +117,7 @@ export function isTimedHoldExercise(exercise: Pick<Exercise, 'name' | 'muscleGro
   return timedKeywords.some(k => name.includes(k));
 }
 
-export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup' | 'type' | 'recordingMode'>): Partial<Exercise> {
+export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup' | 'type' | 'recordingMode' | 'equipment'>): Partial<Exercise> {
   const { name, muscleGroup } = exercise;
   const isCardio = isCardioExercise(exercise);
   const isTimedHold = isTimedHoldExercise(exercise);
@@ -129,15 +135,8 @@ export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup'
     跳绳: '跳绳',
     战绳: '战绳'
   };
-  const base: Partial<Exercise> = {
-    type: effectiveType,
-    primaryMuscles: [muscleParts[0]],
-    secondaryMuscles: muscleParts.slice(1),
-    weightInputMode: 'total',
-    implementCount: 1,
-    bodyweightFactor: 1,
-    countInVolume: !isCardio && !isTimedHold,
-    equipment: isCardio
+  const resolvedEquipment = exercise.equipment || (
+    isCardio
       ? cardioEquipment[name] || '有氧器械'
       : name.includes('哑铃')
         ? '哑铃'
@@ -147,7 +146,17 @@ export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup'
             ? '绳索器械'
             : fixedMachineNames.some(keyword => name.includes(keyword))
               ? '固定器械'
-              : '自重/通用',
+              : '自重/通用'
+  );
+  const base: Partial<Exercise> = {
+    type: effectiveType,
+    primaryMuscles: [muscleParts[0]],
+    secondaryMuscles: muscleParts.slice(1),
+    weightInputMode: 'total',
+    implementCount: 1,
+    bodyweightFactor: 1,
+    countInVolume: !isCardio && !isTimedHold,
+    equipment: resolvedEquipment,
     movementPattern: name.includes('卧推') || name.includes('俯卧撑') || name.includes('推胸')
       ? '水平推'
       : name.includes('划船')
@@ -193,7 +202,7 @@ export function exerciseDefaults(exercise: Pick<Exercise, 'name' | 'muscleGroup'
     };
   }
 
-  const isDumbbell = name.includes('哑铃') && name !== '过头臂屈伸' && !name.includes('飞鸟');
+  const isDumbbell = (name.includes('哑铃') || resolvedEquipment === '哑铃') && name !== '过头臂屈伸' && !name.includes('飞鸟');
   return {
     ...base,
     recordingMode: 'weight_reps',
@@ -207,12 +216,6 @@ export interface BodyMetric {
   id?: number;
   date: Date;
   weight: number;
-  bodyFat?: number; // 比例/百分比
-  waist?: number;
-  chest?: number;
-  arm?: number;
-  hips?: number;
-  photo?: Blob;
 }
 
 export interface UserProfile {
@@ -288,7 +291,15 @@ export class FitnessDB extends Dexie {
 
 export const db = new FitnessDB();
 
-export async function initDB() {
+const DB_HYGIENE_KEY = 'fitness_db_hygiene_version';
+const DB_HYGIENE_VERSION = 'v6';
+
+export async function initDB(forceHygiene = false) {
+  if (!forceHygiene && typeof localStorage !== 'undefined' && localStorage.getItem(DB_HYGIENE_KEY) === DB_HYGIENE_VERSION) {
+    const count = await db.exercises.count();
+    if (count > 0) return;
+  }
+
   const defaultExercises: Exercise[] = [
     // 胸部 (Chest) - 原有动作 + 经典高效补充（不超过3个）
     { name: '杠铃平板卧推', muscleGroup: '胸部', description: '肩胛骨收紧，将杠铃推起至手臂伸直。' },
@@ -492,6 +503,10 @@ export async function initDB() {
       const isTimed = isTimedHoldExercise(ex);
       let setChanged = false;
       const updatedSet: WorkoutSet = { ...set };
+      if (updatedSet.setKind && updatedSet.setKind !== 'warmup' && updatedSet.setKind !== 'working') {
+        updatedSet.setKind = 'working';
+        setChanged = true;
+      }
 
       if (isCardio) {
         // 有氧类：reps 与 weight 置零，保留时长秒与距离米
@@ -619,17 +634,16 @@ export async function initDB() {
     }
 
     if (!await db.userProfiles.get('current')) {
-      let savedWeight = 70;
-      try {
-        const savedProfile = JSON.parse(localStorage.getItem('nutrition_profile') || '{}');
-        if (Number(savedProfile.weight)) savedWeight = Number(savedProfile.weight);
-      } catch {
-        // Ignore corrupt legacy settings and use safe defaults.
-      }
+      const latestMetric = await db.bodyMetrics.orderBy('date').last();
       await db.userProfiles.put({
         id: 'current',
-        weight: savedWeight
+        weight: latestMetric?.weight || 70
       });
     }
   });
+
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(DB_HYGIENE_KEY, DB_HYGIENE_VERSION);
+    localStorage.removeItem('nutrition_profile');
+  }
 }

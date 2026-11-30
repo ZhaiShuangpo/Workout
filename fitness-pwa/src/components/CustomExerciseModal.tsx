@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { db, exerciseDefaults, type Exercise } from '../db';
+import { useFeedback } from './FeedbackUI';
 import { X, Dumbbell, Save } from 'lucide-react';
 
 interface CustomExerciseModalProps {
@@ -30,6 +31,7 @@ function CustomExerciseModalContent({
   onSaved?: (exercise: Exercise) => void;
 }) {
   const isEditing = Boolean(exercise?.id);
+  const { toast } = useFeedback();
 
   const [name, setName] = useState(exercise?.name || '');
   const [muscleGroup, setMuscleGroup] = useState(exercise?.muscleGroup || '胸部');
@@ -66,7 +68,7 @@ function CustomExerciseModalContent({
     e.preventDefault();
     const cleanName = name.trim();
     if (!cleanName) {
-      alert('请输入动作名称');
+      toast('请输入动作名称', 'error');
       return;
     }
 
@@ -77,7 +79,7 @@ function CustomExerciseModalContent({
         ex => ex.name.trim().toLowerCase() === cleanName.toLowerCase() && ex.id !== exercise?.id
       );
       if (duplicate) {
-        alert(`已存在名称为“${cleanName}”的动作，请使用其他名称`);
+        toast(`已存在“${cleanName}”，请换个名称`, 'error');
         setIsSubmitting(false);
         return;
       }
@@ -109,15 +111,17 @@ function CustomExerciseModalContent({
       if (isEditing && exercise?.id) {
         await db.exercises.put({ ...mergedExercise, id: exercise.id });
         onSaved?.({ ...mergedExercise, id: exercise.id });
+        toast('动作修改已保存');
       } else {
         const id = await db.exercises.add(mergedExercise);
         onSaved?.({ ...mergedExercise, id: Number(id) });
+        toast('自定义动作已添加');
       }
 
       onClose();
     } catch (err) {
       console.error('Failed to save custom exercise:', err);
-      alert('保存失败，请重试');
+      toast('保存失败，请重试', 'error');
     } finally {
       setIsSubmitting(false);
     }

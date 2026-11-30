@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { HashRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
 import { Dumbbell, ClipboardList, User } from 'lucide-react';
+import { FeedbackProvider } from './components/FeedbackUI';
 
 const WorkoutPage = lazy(() => import('./pages/WorkoutPage').then(module => ({ default: module.WorkoutPage })));
 const PlansPage = lazy(() => import('./pages/PlansPage').then(module => ({ default: module.PlansPage })));
@@ -8,6 +9,7 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage').then(module => ({ d
 
 function App() {
   return (
+    <FeedbackProvider>
     <Router>
       <div style={{ flex: 1, paddingBottom: '70px', overflowY: 'auto' }}>
         {!window.isSecureContext && window.location.hostname !== 'localhost' && (
@@ -66,6 +68,7 @@ function App() {
         </NavLink>
       </nav>
     </Router>
+    </FeedbackProvider>
   )
 }
 

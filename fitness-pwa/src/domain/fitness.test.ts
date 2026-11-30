@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
-import { isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
+import { isBarbellExercise, isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
 
@@ -369,6 +369,29 @@ test('训练历史记录中动作顺序：包含临时加练的计划外动作�
   assert.equal(groups[2].exerciseId, 1);  // 临时加练 1
   assert.equal(groups[3].exerciseId, 99); // 临时加练 2
 });
+
+test('杠铃动作识别与自定义哑铃动作单双侧容量配置', () => {
+  assert.equal(isBarbellExercise({ name: '杠铃平板卧推', equipment: '杠铃' }), true);
+  assert.equal(isBarbellExercise({ name: '罗马尼亚硬拉 (RDL)', equipment: '杠铃' }), true);
+  assert.equal(isBarbellExercise({ name: '引体向上', equipment: '自重/通用' }), false);
+  assert.equal(isBarbellExercise({ name: '哑铃侧平举', equipment: '哑铃' }), false);
+
+  // 自定义动作即使名称不含“哑铃”，只要器械类型选为“哑铃”，也应自动按双侧单只计重
+  const spiderCurlDefaults = exerciseDefaults({ name: '蜘蛛弯举', muscleGroup: '手臂', equipment: '哑铃' });
+  assert.equal(spiderCurlDefaults.weightInputMode, 'per_implement');
+  assert.equal(spiderCurlDefaults.implementCount, 2);
+
+  const spiderCurlEx: Exercise = {
+    name: '蜘蛛弯举',
+    muscleGroup: '手臂',
+    description: '',
+    ...spiderCurlDefaults
+  };
+  const set: WorkoutSet = { ...baseSet, weight: 15, reps: 10, setKind: 'working' };
+  assert.equal(formatRecordedSet(set, spiderCurlEx), '每只 15 kg × 10次/侧');
+  assert.equal(setVolume(set, spiderCurlEx, 70), 300); // 15 * 2 * 10 = 300kg
+});
+
 
 
 
