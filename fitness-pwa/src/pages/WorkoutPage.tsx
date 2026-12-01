@@ -20,10 +20,17 @@ import {
   triggerRestEndAlert
 } from '../domain/fitness';
 import { PlateCalculatorModal } from '../components/PlateCalculatorModal';
-import { WorkoutSummaryModal, type WorkoutSummaryData } from '../components/WorkoutSummaryModal';
+import { WorkoutSummaryModal, type PostWorkoutAiStatus, type WorkoutSummaryData } from '../components/WorkoutSummaryModal';
 import { TechniqueCueModal } from '../components/TechniqueCueModal';
+import { AiSettingsModal } from '../components/AiSettingsModal';
 import { SmartNumberInput } from '../components/SmartNumberInput';
 import { useFeedback } from '../components/FeedbackUI';
+import {
+  generateAndSaveSessionAiAnalysis,
+  hasGeminiApiKey,
+  isValidWorkoutForAi,
+  type AiWorkoutAnalysis
+} from '../domain/aiCoach';
 import { useLocalStorageNullableNumber, useLocalStorageNumber } from '../hooks/useLocalStorageState';
 import { useWakeLock } from '../hooks/useWakeLock';
 import {
@@ -92,6 +99,27 @@ export function WorkoutPage() {
   const [showPlateCalculator, setShowPlateCalculator] = useState(false);
   const [showTechniqueModal, setShowTechniqueModal] = useState(false);
   const [summaryData, setSummaryData] = useState<WorkoutSummaryData | null>(null);
+  const [aiStatus, setAiStatus] = useState<PostWorkoutAiStatus>('idle');
+  const [aiAnalysis, setAiAnalysis] = useState<AiWorkoutAnalysis | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [showAiSettingsModal, setShowAiSettingsModal] = useState(false);
+
+  const triggerSessionAiAnalysis = useCallback(async (sessionId: number) => {
+    if (!hasGeminiApiKey()) {
+      setAiStatus('missing_key');
+      return;
+    }
+    setAiStatus('loading');
+    setAiError(null);
+    try {
+      const result = await generateAndSaveSessionAiAnalysis(sessionId);
+      setAiAnalysis(result);
+      setAiStatus('success');
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 分析请求失败，请重试');
+      setAiStatus('error');
+    }
+  }, []);
 
   const isResting = restEndTime !== null;
 
@@ -370,7 +398,10 @@ export function WorkoutPage() {
       if (choice !== 'confirm') return;
     }
 
-    await db.workoutSessions.update(activeSession.id, { endTime: finalEndTime });
+    const finishedSessionId = activeSession.id;
+    const validWorkout = isValidWorkoutForAi(sets);
+
+    await db.workoutSessions.update(finishedSessionId, { endTime: finalEndTime });
 
     const durationMinutes = Math.max(1, Math.round((finalEndTime.getTime() - startMs) / 60000));
     const sessionBodyWeight = activeSession.bodyWeight || profile?.weight || 70;
@@ -383,7 +414,7 @@ export function WorkoutPage() {
     const allSessions = await db.workoutSessions.toArray();
     const completedPastSessionMap = new Map<number, WorkoutSession>();
     for (const s of allSessions) {
-      if (s.id !== undefined && s.id !== activeSession.id && s.endTime) {
+      if (s.id !== undefined && s.id !== finishedSessionId && s.endTime) {
         completedPastSessionMap.set(s.id, s);
       }
     }
@@ -425,7 +456,11 @@ export function WorkoutPage() {
       }
     }
 
+    setAiAnalysis(null);
+    setAiError(null);
     setSummaryData({
+      sessionId: finishedSessionId,
+      isValidWorkout: validWorkout,
       durationMinutes,
       totalVolumeKg,
       totalSets: sets.filter(s => s.setKind !== 'warmup').length || sets.length,
@@ -433,6 +468,12 @@ export function WorkoutPage() {
       totalExercisesCount: sessionTemplate?.exercises?.length || distinctExIds.length,
       newPrs
     });
+
+    if (validWorkout) {
+      void triggerSessionAiAnalysis(finishedSessionId);
+    } else {
+      setAiStatus('idle');
+    }
 
     setRestEndTime(null);
     setRestTimeLeft(0);
@@ -1035,7 +1076,29 @@ export function WorkoutPage() {
           开始自由训练
         </button>
 
-        {summaryData && <WorkoutSummaryModal data={summaryData} onClose={() => setSummaryData(null)} />}
+        {summaryData && (
+          <WorkoutSummaryModal
+            data={summaryData}
+            aiStatus={aiStatus}
+            aiAnalysis={aiAnalysis}
+            aiError={aiError}
+            onRetryAi={() => void triggerSessionAiAnalysis(summaryData.sessionId)}
+            onOpenAiSettings={() => setShowAiSettingsModal(true)}
+            onClose={() => setSummaryData(null)}
+          />
+        )}
+
+        <AiSettingsModal
+          isOpen={showAiSettingsModal}
+          profile={profile}
+          currentBodyWeight={profile?.weight || 70}
+          onClose={() => setShowAiSettingsModal(false)}
+          onSaved={() => {
+            if (summaryData?.isValidWorkout && hasGeminiApiKey() && aiStatus !== 'success') {
+              void triggerSessionAiAnalysis(summaryData.sessionId);
+            }
+          }}
+        />
       </div>
     );
   }
@@ -1527,7 +1590,29 @@ export function WorkoutPage() {
       {showPlateCalculator && <PlateCalculatorModal weight={weight} onClose={() => setShowPlateCalculator(false)} />}
 
       {/* 训练结束战报总结弹窗 */}
-      {summaryData && <WorkoutSummaryModal data={summaryData} onClose={() => setSummaryData(null)} />}
+      {summaryData && (
+        <WorkoutSummaryModal
+          data={summaryData}
+          aiStatus={aiStatus}
+          aiAnalysis={aiAnalysis}
+          aiError={aiError}
+          onRetryAi={() => void triggerSessionAiAnalysis(summaryData.sessionId)}
+          onOpenAiSettings={() => setShowAiSettingsModal(true)}
+          onClose={() => setSummaryData(null)}
+        />
+      )}
+
+      <AiSettingsModal
+        isOpen={showAiSettingsModal}
+        profile={profile}
+        currentBodyWeight={profile?.weight || 70}
+        onClose={() => setShowAiSettingsModal(false)}
+        onSaved={() => {
+          if (summaryData?.isValidWorkout && hasGeminiApiKey() && aiStatus !== 'success') {
+            void triggerSessionAiAnalysis(summaryData.sessionId);
+          }
+        }}
+      />
     </div>
   );
 }

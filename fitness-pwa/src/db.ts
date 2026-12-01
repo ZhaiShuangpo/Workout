@@ -51,6 +51,7 @@ export interface WorkoutSession {
   endTime?: Date;
   notes: string;
   bodyWeight?: number;
+  aiAnalysis?: string; // JSON 序列化的 AI 专家团复盘报告
 }
 export interface WorkoutSet {
   id?: number;
@@ -218,9 +219,16 @@ export interface BodyMetric {
   weight: number;
 }
 
+export type TrainingGoal = 'hypertrophy' | 'strength' | 'fat_loss' | 'health';
+
 export interface UserProfile {
   id: 'current';
   weight: number;
+  gender?: 'male' | 'female';
+  age?: number;
+  height?: number; // cm
+  goal?: TrainingGoal;
+  injuryNotes?: string; // 关节/体态/伤病注意点，供人体结构专家评估
 }
 
 export class FitnessDB extends Dexie {

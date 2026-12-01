@@ -4,25 +4,60 @@ import { db, isTimedHoldExercise, type WorkoutSession, type WorkoutSet, type Wor
 import { estimatedOneRepMax, formatRecordedSet, groupSessionSetsByExercise, SET_KIND_LABELS, setVolume } from '../domain/fitness';
 import { downloadBackup, restoreBackup } from '../domain/backup';
 import { applyTheme, getInitialTheme, type ThemeMode } from '../domain/theme';
+import {
+  generateAndSaveSessionAiAnalysis,
+  hasGeminiApiKey,
+  isValidWorkoutForAi,
+  parseAiAnalysisJson
+} from '../domain/aiCoach';
 import { SvgBarChart, SvgLineChart } from '../components/SimpleCharts';
+import { AiSettingsModal } from '../components/AiSettingsModal';
+import { AiAnalysisLoadingCard, AiAnalysisReportCard } from '../components/AiAnalysisView';
 import { useFeedback } from '../components/FeedbackUI';
-import { Activity, Calendar, Zap, Trash2, ChevronDown, ChevronUp, TrendingUp, Flame, Scale, Download, Upload, Moon, Sun, Edit3 } from 'lucide-react';
+import { Activity, Calendar, Zap, Trash2, ChevronDown, ChevronUp, TrendingUp, Flame, Scale, Download, Upload, Moon, Sun, Edit3, Sparkles, RefreshCw } from 'lucide-react';
 
 function SessionCard({
   session,
   sessionSets,
   template,
   exerciseMap,
-  fallbackBodyWeight
+  fallbackBodyWeight,
+  onRequestAiSettings
 }: {
   session: WorkoutSession;
   sessionSets: WorkoutSet[];
   template: WorkoutTemplate | undefined;
   exerciseMap: Map<number, Exercise>;
   fallbackBodyWeight: number;
+  onRequestAiSettings: () => void;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const { confirmDialog, promptDialog, toast } = useFeedback();
+
+  const savedAnalysis = useMemo(
+    () => (session.aiAnalysis ? parseAiAnalysisJson(session.aiAnalysis) : null),
+    [session.aiAnalysis]
+  );
+  const canAnalyze = Boolean(session.endTime) && isValidWorkoutForAi(sessionSets);
+
+  const handleRunAiReview = async () => {
+    if (!session.id) return;
+    if (!hasGeminiApiKey()) {
+      toast('请先配置 Gemini API Key', 'info');
+      onRequestAiSettings();
+      return;
+    }
+    setIsGeneratingAi(true);
+    try {
+      await generateAndSaveSessionAiAnalysis(session.id);
+      toast('AI 专家复盘已生成！');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'AI 分析失败', 'error');
+    } finally {
+      setIsGeneratingAi(false);
+    }
+  };
 
   const templateName = template?.name || (session.templateId ? '未知计划' : '自由训练');
   const effectiveBodyWeight = session.bodyWeight ?? fallbackBodyWeight;
@@ -86,7 +121,26 @@ function SessionCard({
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontWeight: 'bold', fontSize: '16px' }}>{templateName}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 'bold', fontSize: '16px' }}>{templateName}</span>
+          {savedAnalysis && (
+            <span
+              style={{
+                fontSize: '10px',
+                padding: '2px 6px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(37, 99, 235, 0.12)',
+                color: 'var(--primary-color)',
+                fontWeight: 'bold',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px'
+              }}
+            >
+              <Sparkles size={10} /> AI复盘
+            </span>
+          )}
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span style={{ fontSize: '12px', opacity: 0.7, display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Calendar size={14} /> {dateStr}
@@ -207,6 +261,57 @@ function SessionCard({
               </div>
             );
           })}
+
+          {isGeneratingAi && <AiAnalysisLoadingCard />}
+
+          {!isGeneratingAi && savedAnalysis && (
+            <div style={{ marginTop: '4px' }}>
+              <AiAnalysisReportCard analysis={savedAnalysis} compact />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={handleRunAiReview}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--primary-color)',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    opacity: 0.85
+                  }}
+                >
+                  <RefreshCw size={11} /> 重新生成 AI 复盘
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isGeneratingAi && !savedAnalysis && canAnalyze && (
+            <button
+              type="button"
+              onClick={handleRunAiReview}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: '8px',
+                border: '1px dashed var(--primary-color)',
+                backgroundColor: 'rgba(37, 99, 235, 0.06)',
+                color: 'var(--primary-color)',
+                fontSize: '12px',
+                fontWeight: 'bold',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px'
+              }}
+            >
+              <Sparkles size={14} /> 生成本次训练 AI 专家团复盘
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -216,6 +321,8 @@ function SessionCard({
 export function ProfilePage() {
   const { toast, confirmDialog } = useFeedback();
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [hasApiKey, setHasApiKey] = useState<boolean>(hasGeminiApiKey);
 
   const handleToggleTheme = () => {
     const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
@@ -305,7 +412,8 @@ export function ProfilePage() {
       } else {
         await db.bodyMetrics.add({ date: today, weight: w });
       }
-      await db.userProfiles.put({ id: 'current', weight: w });
+      const prevProfile = await db.userProfiles.get('current');
+      await db.userProfiles.put({ ...prevProfile, id: 'current', weight: w });
     });
 
     toast('今日体重已记录！');
@@ -488,7 +596,35 @@ export function ProfilePage() {
         <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Activity size={24} color="var(--primary-color)" /> 数据统计
         </h2>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button
+            type="button"
+            aria-label="配置 Gemini API Key"
+            title="配置 Gemini API Key 与身体档案"
+            onClick={() => setAiSettingsOpen(true)}
+            style={{
+              ...iconButtonStyle,
+              padding: '6px 10px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontSize: '12px',
+              fontWeight: 'bold',
+              borderColor: hasApiKey ? 'rgba(16, 185, 129, 0.5)' : 'var(--primary-color)',
+              color: hasApiKey ? 'var(--text-color)' : 'var(--primary-color)'
+            }}
+          >
+            <Sparkles size={15} color={hasApiKey ? 'var(--success-color)' : 'var(--primary-color)'} />
+            <span>AI 配置</span>
+            <span
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                backgroundColor: hasApiKey ? 'var(--success-color)' : '#f59e0b'
+              }}
+            />
+          </button>
           <button
             type="button"
             aria-label="切换明暗主题"
@@ -811,6 +947,7 @@ export function ProfilePage() {
                 template={session.templateId ? templateMap.get(session.templateId) : undefined}
                 exerciseMap={exerciseMap}
                 fallbackBodyWeight={bodyWeight}
+                onRequestAiSettings={() => setAiSettingsOpen(true)}
               />
             ))}
 
@@ -836,6 +973,14 @@ export function ProfilePage() {
           </div>
         )}
       </div>
+
+      <AiSettingsModal
+        isOpen={aiSettingsOpen}
+        profile={profile}
+        currentBodyWeight={bodyWeight}
+        onClose={() => setAiSettingsOpen(false)}
+        onSaved={() => setHasApiKey(hasGeminiApiKey())}
+      />
     </div>
   );
 }

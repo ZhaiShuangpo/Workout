@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
 import { isBarbellExercise, isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
+import { buildWorkoutAnalysisPrompt, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
 
@@ -391,6 +392,86 @@ test('杠铃动作识别与自定义哑铃动作单双侧容量配置', () => {
   assert.equal(formatRecordedSet(set, spiderCurlEx), '每只 15 kg × 10次/侧');
   assert.equal(setVolume(set, spiderCurlEx, 70), 300); // 15 * 2 * 10 = 300kg
 });
+
+test('AI 复盘有效训练判定：排除空白与纯热身组，保留正式力量组与有氧记录', () => {
+  assert.equal(isValidWorkoutForAi([]), false);
+  assert.equal(isValidWorkoutForAi([{ ...baseSet, setKind: 'warmup', reps: 12 }]), false);
+  assert.equal(isValidWorkoutForAi([{ ...baseSet, setKind: 'working', reps: 8 }]), true);
+  assert.equal(
+    isValidWorkoutForAi([
+      { sessionId: 1, exerciseId: 9, setNumber: 1, weight: 0, reps: 0, durationSeconds: 1200, distanceMeters: 3000, completed: true }
+    ]),
+    true
+  );
+});
+
+test('AI 复盘 JSON 解析与多维专家上下文构建：完整涵盖身体档案、今日明细与历史纵向对标', () => {
+  const rawJson = '```json\n' + JSON.stringify({
+    headline: '卧推稳步进阶，注意前肩松解',
+    loadScore: 'A · 渐进超负荷达标',
+    coachReview: ['杠铃平板卧推对比上次估算1RM提升2.5kg'],
+    biomechanics: ['建议练后针对胸小肌与三角肌前束拉伸'],
+    nutrition: {
+      postWorkout: '补充约30g蛋白质（1勺乳清）+ 50g快碳（1根大香蕉+半碗米饭）',
+      dailyMacroTip: '今日总蛋白建议达150g，多补水'
+    },
+    nextPlanAdvice: ['下次卧推可尝试保持75kg冲击9次']
+  }) + '\n```';
+
+  const parsed = parseAiAnalysisJson(rawJson);
+  assert.ok(parsed);
+  assert.equal(parsed.loadScore, 'A · 渐进超负荷达标');
+  assert.equal(parsed.coachReview.length, 1);
+
+  const benchEx: Exercise = {
+    id: 1,
+    name: '杠铃平板卧推',
+    muscleGroup: '胸部',
+    description: '',
+    ...exerciseDefaults({ name: '杠铃平板卧推', muscleGroup: '胸部', equipment: '杠铃' })
+  };
+  const exMap = new Map<number, Exercise>([[1, benchEx]]);
+
+  const pastSession = {
+    id: 10,
+    startTime: new Date('2026-11-25T10:00:00Z'),
+    endTime: new Date('2026-11-25T11:00:00Z'),
+    notes: '',
+    bodyWeight: 74
+  };
+  const todaySession = {
+    id: 11,
+    startTime: new Date('2026-12-01T10:00:00Z'),
+    endTime: new Date('2026-12-01T10:50:00Z'),
+    notes: '',
+    bodyWeight: 73.5
+  };
+
+  const prompt = buildWorkoutAnalysisPrompt({
+    session: todaySession,
+    sessionSets: [
+      { id: 1, sessionId: 11, exerciseId: 1, setNumber: 1, weight: 40, reps: 12, setKind: 'warmup', completed: true },
+      { id: 2, sessionId: 11, exerciseId: 1, setNumber: 2, weight: 75, reps: 8, rpe: 8, setKind: 'working', completed: true }
+    ],
+    exerciseMap: exMap,
+    profile: { id: 'current', weight: 73.5, gender: 'male', age: 29, height: 178, goal: 'hypertrophy', injuryNotes: '左肩轻度弹响' },
+    recentBodyMetrics: [
+      { date: new Date('2026-12-01T00:00:00Z'), weight: 73.5 },
+      { date: new Date('2026-11-15T00:00:00Z'), weight: 74.5 }
+    ],
+    pastSessions: [pastSession],
+    pastSetsBySession: new Map([
+      [10, [{ id: 99, sessionId: 10, exerciseId: 1, setNumber: 1, weight: 72.5, reps: 8, setKind: 'working', completed: true }]]
+    ])
+  });
+
+  assert.ok(prompt.includes('178cm'));
+  assert.ok(prompt.includes('左肩轻度弹响'));
+  assert.ok(prompt.includes('增肌塑形'));
+  assert.ok(prompt.includes('杠铃平板卧推'));
+  assert.ok(prompt.includes('上次同动作(6天前)'));
+});
+
 
 
 
