@@ -34,12 +34,16 @@ export interface AiWorkoutAnalysis {
 
 const GEMINI_API_KEY_STORAGE = 'fitness_gemini_api_key';
 const GEMINI_MODEL_STORAGE = 'fitness_gemini_model';
-export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 
 export const AVAILABLE_GEMINI_MODELS = [
-  { id: 'gemini-flash-latest', label: 'Gemini Flash Latest (推荐 · 自动对齐最新稳定版)' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (深度推理稳定版)' }
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (推荐 · 极速均衡)' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon (深度推理分析)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (高阶专家模型)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (超快低成本)' }
 ] as const;
+
+const VALID_MODEL_IDS = new Set<string>(AVAILABLE_GEMINI_MODELS.map(m => m.id));
 
 export const GOAL_LABELS: Record<TrainingGoal, string> = {
   hypertrophy: '增肌塑形',
@@ -53,7 +57,8 @@ export function getGeminiConfig(): { apiKey: string; model: string } {
     return { apiKey: '', model: DEFAULT_GEMINI_MODEL };
   }
   const apiKey = (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
-  const model = (localStorage.getItem(GEMINI_MODEL_STORAGE) || '').trim() || DEFAULT_GEMINI_MODEL;
+  const savedModel = (localStorage.getItem(GEMINI_MODEL_STORAGE) || '').trim();
+  const model = VALID_MODEL_IDS.has(savedModel) ? savedModel : DEFAULT_GEMINI_MODEL;
   return { apiKey, model };
 }
 
@@ -304,64 +309,96 @@ const SYSTEM_INSTRUCTION = `你是由以下三位顶尖专家组成的私人运�
 - 每条要点控制在 1~2 句话以内，极适合手机屏幕快速阅读。
 - 营养建议同时给出精确克数（如蛋白质 30g、碳水 50g）与日常食物直观参照（如 1勺蛋白粉/4个鸡蛋白 + 1碗米饭/1根大香蕉）。`;
 
-const RESPONSE_SCHEMA = {
-  type: 'OBJECT',
+const RESPONSE_JSON_SCHEMA = {
+  type: 'object',
   properties: {
     headline: {
-      type: 'STRING',
+      type: 'string',
       description: '一句话核心训练定调总结（25字以内，直指核心亮点或注意点）'
     },
     loadScore: {
-      type: 'STRING',
+      type: 'string',
       description: '训练质量与负荷评级标签，例如 "A · 稳健超负荷突破" 或 "B+ · 高疲劳维持刺激"'
     },
     coachReview: {
-      type: 'ARRAY',
-      items: { type: 'STRING' },
+      type: 'array',
+      items: { type: 'string' },
       description: '健身教练视角：针对今日容量、RPE强度、对比上次进步/回落及动作编排的2-3条具体点评'
     },
     biomechanics: {
-      type: 'ARRAY',
-      items: { type: 'STRING' },
+      type: 'array',
+      items: { type: 'string' },
       description: '人体结构学与运动康复视角：针对今日动作模式的关节受力、拮抗肌张力平衡及练后重点松解部位的2-3条建议'
     },
     nutrition: {
-      type: 'OBJECT',
+      type: 'object',
       properties: {
         postWorkout: {
-          type: 'STRING',
+          type: 'string',
           description: '练后1-2小时黄金窗口补充建议（含具体蛋白/碳水克数及常见食物直观份量）'
         },
         dailyMacroTip: {
-          type: 'STRING',
+          type: 'string',
           description: '结合训练目标与体重的全天热量、宏量营养素及补水/电解质微调建议'
         }
       },
       required: ['postWorkout', 'dailyMacroTip']
     },
     nextPlanAdvice: {
-      type: 'ARRAY',
-      items: { type: 'STRING' },
+      type: 'array',
+      items: { type: 'string' },
       description: '下次训练的具体可执行进阶或减载建议（明确到具体动作如何调整重量/次数/休息间隔，2-3条）'
     }
   },
   required: ['headline', 'loadScore', 'coachReview', 'biomechanics', 'nutrition', 'nextPlanAdvice']
 };
 
-async function callGeminiGenerateContent(
+interface InteractionResponsePayload {
+  steps?: {
+    type?: string;
+    content?: { type?: string; text?: string }[];
+  }[];
+}
+
+export function extractInteractionOutputText(payload: InteractionResponsePayload): string {
+  const steps = payload.steps || [];
+  const chunks: string[] = [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step.type === 'model_output') {
+      const stepText = (step.content || [])
+        .filter(item => item.type === 'text' && typeof item.text === 'string')
+        .map(item => item.text!)
+        .join('');
+      chunks.unshift(stepText);
+    } else if (chunks.length > 0) {
+      break;
+    }
+  }
+  return chunks.join('');
+}
+
+async function callGeminiInteractions(
   apiKey: string,
   model: string,
   userPrompt: string,
   useStructuredSchema = true
 ): Promise<Response> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const generationConfig: Record<string, unknown> = useStructuredSchema
-    ? {
-        temperature: 0.4,
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA
-      }
-    : { temperature: 0.2, maxOutputTokens: 32 };
+  const url = 'https://generativelanguage.googleapis.com/v1/interactions';
+  const body: Record<string, unknown> = {
+    model,
+    input: userPrompt,
+    store: false
+  };
+
+  if (useStructuredSchema) {
+    body.system_instruction = SYSTEM_INSTRUCTION;
+    body.response_format = {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: RESPONSE_JSON_SCHEMA
+    };
+  }
 
   return fetch(url, {
     method: 'POST',
@@ -369,11 +406,7 @@ async function callGeminiGenerateContent(
       'Content-Type': 'application/json',
       'x-goog-api-key': apiKey
     },
-    body: JSON.stringify({
-      ...(useStructuredSchema ? { systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] } } : {}),
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-      generationConfig
-    })
+    body: JSON.stringify(body)
   });
 }
 
@@ -405,11 +438,9 @@ export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWo
 
   let resp: Response;
   try {
-    resp = await callGeminiGenerateContent(apiKey, model, prompt, true);
-    // 若特定模型标识在当前区域/账号返回 404，自动回退一次通用稳定别名
-    if (resp.status === 404) {
-      const fallbackModel = model === 'gemini-flash-latest' ? 'gemini-3.8-flash' : 'gemini-flash-latest';
-      resp = await callGeminiGenerateContent(apiKey, fallbackModel, prompt, true);
+    resp = await callGeminiInteractions(apiKey, model, prompt, true);
+    if (resp.status === 404 && model !== 'gemini-3.5-flash-lite') {
+      resp = await callGeminiInteractions(apiKey, 'gemini-3.5-flash-lite', prompt, true);
     }
   } catch {
     throw new Error('网络连接失败，请检查手机网络后点击重试');
@@ -419,10 +450,8 @@ export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWo
     throw new Error(await extractGeminiError(resp));
   }
 
-  const data = (await resp.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const rawText = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  const data = (await resp.json()) as InteractionResponsePayload;
+  const rawText = extractInteractionOutputText(data);
   const parsed = parseAiAnalysisJson(rawText);
   if (!parsed) {
     throw new Error('AI 返回内容解析异常，请点击重试');
@@ -435,7 +464,7 @@ export async function testGeminiConnection(apiKey: string, model: string): Promi
   if (!cleanKey) throw new Error('请先输入 Gemini API Key');
   let resp: Response;
   try {
-    resp = await callGeminiGenerateContent(cleanKey, model || DEFAULT_GEMINI_MODEL, '请仅回复 OK', false);
+    resp = await callGeminiInteractions(cleanKey, model || DEFAULT_GEMINI_MODEL, '请仅回复 OK', false);
   } catch {
     throw new Error('网络无法连接到 Gemini 服务，请检查网络环境');
   }

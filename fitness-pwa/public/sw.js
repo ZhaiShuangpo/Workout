@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitness-pwa-v4';
+const CACHE_NAME = 'fitness-pwa-v5';
 const APP_SHELL = ['/', '/index.html', '/manifest.json', '/favicon.svg'];
 
 self.addEventListener('install', event => {

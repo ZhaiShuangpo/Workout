@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
 import { isBarbellExercise, isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
-import { buildWorkoutAnalysisPrompt, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
+import { buildWorkoutAnalysisPrompt, extractInteractionOutputText, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
 
@@ -470,6 +470,15 @@ test('AI 复盘 JSON 解析与多维专家上下文构建：完整涵盖身体�
   assert.ok(prompt.includes('增肌塑形'));
   assert.ok(prompt.includes('杠铃平板卧推'));
   assert.ok(prompt.includes('上次同动作(6天前)'));
+
+  const interactionOutput = extractInteractionOutputText({
+    steps: [
+      { type: 'thought', content: [{ type: 'text', text: 'internal reasoning' }] },
+      { type: 'model_output', content: [{ type: 'text', text: '{"headline":"好"' }] },
+      { type: 'model_output', content: [{ type: 'text', text: '}' }] }
+    ]
+  });
+  assert.equal(interactionOutput, '{"headline":"好"}');
 });
 
 
