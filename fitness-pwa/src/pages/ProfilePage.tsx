@@ -221,51 +221,10 @@ function SessionCard({
 
       {isExpanded && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
-          {orderedExerciseGroups.map(({ exerciseId, sets: setsArray }) => {
-            const exercise = exerciseMap.get(exerciseId);
-            const exName = exercise?.name || '未知动作';
-            const isCardio = exercise?.type === 'cardio';
-            return (
-              <div
-                key={exerciseId}
-                style={{
-                  backgroundColor: 'var(--bg-color)',
-                  padding: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)'
-                }}
-              >
-                <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', color: 'var(--primary-color)' }}>
-                  {exName}
-                </div>
-                {setsArray.map((set, idx) => (
-                  <div
-                    key={set.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '13px',
-                      opacity: 0.85,
-                      padding: '4px 0',
-                      borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)'
-                    }}
-                  >
-                    <span>第 {idx + 1} 组</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>{formatRecordedSet(set, exercise)}</span>
-                    <span>
-                      {!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}
-                      {set.rpe ? ` · RPE ${set.rpe}` : ''}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-
           {isGeneratingAi && <AiAnalysisLoadingCard />}
 
           {!isGeneratingAi && savedAnalysis && (
-            <div style={{ marginTop: '4px' }}>
+            <div>
               <AiAnalysisReportCard analysis={savedAnalysis} compact />
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
                 <button
@@ -312,6 +271,47 @@ function SessionCard({
               <Sparkles size={14} /> 生成本次训练 AI 专家团复盘
             </button>
           )}
+
+          {orderedExerciseGroups.map(({ exerciseId, sets: setsArray }) => {
+            const exercise = exerciseMap.get(exerciseId);
+            const exName = exercise?.name || '未知动作';
+            const isCardio = exercise?.type === 'cardio';
+            return (
+              <div
+                key={exerciseId}
+                style={{
+                  backgroundColor: 'var(--bg-color)',
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-color)'
+                }}
+              >
+                <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', color: 'var(--primary-color)' }}>
+                  {exName}
+                </div>
+                {setsArray.map((set, idx) => (
+                  <div
+                    key={set.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '13px',
+                      opacity: 0.85,
+                      padding: '4px 0',
+                      borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)'
+                    }}
+                  >
+                    <span>第 {idx + 1} 组</span>
+                    <span style={{ flex: 1, textAlign: 'center' }}>{formatRecordedSet(set, exercise)}</span>
+                    <span>
+                      {!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}
+                      {set.rpe ? ` · RPE ${set.rpe}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -592,32 +592,31 @@ export function ProfilePage() {
   return (
     <div style={{ padding: '20px' }}>
       {/* 顶部标题与快捷工具 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Activity size={24} color="var(--primary-color)" /> 数据统计
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '8px' }}>
+        <h2 style={{ margin: 0, fontSize: '20px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Activity size={22} color="var(--primary-color)" /> 数据统计
         </h2>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
           <button
             type="button"
-            aria-label="配置 Gemini API Key"
+            aria-label="AI 配置"
             title="配置 Gemini API Key 与身体档案"
             onClick={() => setAiSettingsOpen(true)}
             style={{
               ...iconButtonStyle,
-              padding: '6px 10px',
-              display: 'inline-flex',
+              position: 'relative',
+              display: 'flex',
               alignItems: 'center',
-              gap: '5px',
-              fontSize: '12px',
-              fontWeight: 'bold',
-              borderColor: hasApiKey ? 'rgba(16, 185, 129, 0.5)' : 'var(--primary-color)',
-              color: hasApiKey ? 'var(--text-color)' : 'var(--primary-color)'
+              justifyContent: 'center',
+              borderColor: hasApiKey ? 'rgba(16, 185, 129, 0.5)' : 'var(--border-color)'
             }}
           >
-            <Sparkles size={15} color={hasApiKey ? 'var(--success-color)' : 'var(--primary-color)'} />
-            <span>AI 配置</span>
+            <Sparkles size={17} color={hasApiKey ? 'var(--success-color)' : 'var(--primary-color)'} />
             <span
               style={{
+                position: 'absolute',
+                top: '4px',
+                right: '4px',
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',

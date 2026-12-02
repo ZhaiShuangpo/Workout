@@ -34,13 +34,23 @@ export interface AiWorkoutAnalysis {
 
 const GEMINI_API_KEY_STORAGE = 'fitness_gemini_api_key';
 const GEMINI_MODEL_STORAGE = 'fitness_gemini_model';
-export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export const AVAILABLE_GEMINI_MODELS = [
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (推荐 · 极速均衡)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (推荐 · 高并发极少拥堵)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (均衡全面)' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (稳定高速)' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite (超轻量极速备选)' },
   { id: 'gemini-4-argon', label: 'Gemini 4 Argon (深度推理分析)' },
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (高阶专家模型)' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (超快低成本)' }
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (高阶专家模型)' }
+] as const;
+
+const FALLBACK_MODEL_CHAIN = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen',
+  'gemini-4-argon'
 ] as const;
 
 const VALID_MODEL_IDS = new Set<string>(AVAILABLE_GEMINI_MODELS.map(m => m.id));
@@ -415,19 +425,78 @@ async function extractGeminiError(resp: Response): Promise<string> {
     const errJson = (await resp.json()) as { error?: { message?: string; status?: string } };
     const msg = errJson?.error?.message || '';
     if (resp.status === 400 && msg.toLowerCase().includes('api key')) {
-      return 'API Key 无效，请检查【我的 → AI 配置】中的密钥是否正确';
+      return 'API Key 无效，请检查密钥是否填写完整且无多余空格';
     }
     if (resp.status === 401 || resp.status === 403) {
       return 'API Key 权限不足或无效，请核对 Gemini API Key';
     }
     if (resp.status === 429) {
-      return 'Gemini API 请求频率或额度已达上限，请稍后再试';
+      return '当前 API Key 请求频率或免费额度已达上限 (429)，请稍后再试';
+    }
+    if (resp.status === 503 || msg.toLowerCase().includes('high demand') || msg.toLowerCase().includes('overloaded')) {
+      return 'Gemini 官方节点当前处于访问高峰 (503 High Demand)，请稍等片刻后重试';
     }
     if (msg) return `请求失败 (${resp.status}): ${msg}`;
   } catch {
     // ignore JSON parse failure
   }
   return `AI 服务请求失败 (HTTP ${resp.status})`;
+}
+
+function isRetryableModelStatus(status: number): boolean {
+  return status === 503 || status === 502 || status === 504 || status === 429 || status === 404;
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export async function callGeminiWithFallback(
+  apiKey: string,
+  preferredModel: string,
+  userPrompt: string,
+  useStructuredSchema: boolean,
+  fetcher: typeof callGeminiInteractions = callGeminiInteractions
+): Promise<{ resp: Response; usedModel: string; didFallback: boolean }> {
+  const primary = preferredModel || DEFAULT_GEMINI_MODEL;
+
+  // 1. 首选模型首次请求
+  let lastResp = await fetcher(apiKey, primary, userPrompt, useStructuredSchema);
+  if (lastResp.ok) {
+    return { resp: lastResp, usedModel: primary, didFallback: false };
+  }
+
+  // 若为 400/401/403（如 API Key 本身错误），直接返回无需切换模型重试
+  if (!isRetryableModelStatus(lastResp.status)) {
+    return { resp: lastResp, usedModel: primary, didFallback: false };
+  }
+
+  // 2. 若遇 503/502/504 瞬时拥堵，短暂退避后对首选模型重试一次
+  if (lastResp.status === 503 || lastResp.status === 502 || lastResp.status === 504) {
+    await delayMs(700);
+    lastResp = await fetcher(apiKey, primary, userPrompt, useStructuredSchema);
+    if (lastResp.ok) {
+      return { resp: lastResp, usedModel: primary, didFallback: false };
+    }
+    if (!isRetryableModelStatus(lastResp.status)) {
+      return { resp: lastResp, usedModel: primary, didFallback: false };
+    }
+  }
+
+  // 3. 自动级联降级到高可用低拥堵备选模型链（优先 Flash-Lite 高吞吐节点）
+  for (const candidate of FALLBACK_MODEL_CHAIN) {
+    if (candidate === primary) continue;
+    const candidateResp = await fetcher(apiKey, candidate, userPrompt, useStructuredSchema);
+    if (candidateResp.ok) {
+      return { resp: candidateResp, usedModel: candidate, didFallback: true };
+    }
+    lastResp = candidateResp;
+    if (!isRetryableModelStatus(candidateResp.status)) {
+      break;
+    }
+  }
+
+  return { resp: lastResp, usedModel: primary, didFallback: false };
 }
 
 export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWorkoutAnalysis> {
@@ -438,10 +507,8 @@ export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWo
 
   let resp: Response;
   try {
-    resp = await callGeminiInteractions(apiKey, model, prompt, true);
-    if (resp.status === 404 && model !== 'gemini-3.5-flash-lite') {
-      resp = await callGeminiInteractions(apiKey, 'gemini-3.5-flash-lite', prompt, true);
-    }
+    const res = await callGeminiWithFallback(apiKey, model, prompt, true);
+    resp = res.resp;
   } catch {
     throw new Error('网络连接失败，请检查手机网络后点击重试');
   }
@@ -459,18 +526,23 @@ export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWo
   return parsed;
 }
 
-export async function testGeminiConnection(apiKey: string, model: string): Promise<void> {
+export async function testGeminiConnection(
+  apiKey: string,
+  model: string
+): Promise<{ usedModel: string; didFallback: boolean }> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) throw new Error('请先输入 Gemini API Key');
-  let resp: Response;
+  const preferred = model || DEFAULT_GEMINI_MODEL;
+  let result: { resp: Response; usedModel: string; didFallback: boolean };
   try {
-    resp = await callGeminiInteractions(cleanKey, model || DEFAULT_GEMINI_MODEL, '请仅回复 OK', false);
+    result = await callGeminiWithFallback(cleanKey, preferred, '请仅回复 OK', false);
   } catch {
     throw new Error('网络无法连接到 Gemini 服务，请检查网络环境');
   }
-  if (!resp.ok) {
-    throw new Error(await extractGeminiError(resp));
+  if (!result.resp.ok) {
+    throw new Error(await extractGeminiError(result.resp));
   }
+  return { usedModel: result.usedModel, didFallback: result.didFallback };
 }
 
 /**

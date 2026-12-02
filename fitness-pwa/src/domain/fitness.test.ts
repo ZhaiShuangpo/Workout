@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
 import { isBarbellExercise, isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
-import { buildWorkoutAnalysisPrompt, extractInteractionOutputText, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
+import { buildWorkoutAnalysisPrompt, callGeminiWithFallback, extractInteractionOutputText, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
 
@@ -479,6 +479,30 @@ test('AI 复盘 JSON 解析与多维专家上下文构建：完整涵盖身体�
     ]
   });
   assert.equal(interactionOutput, '{"headline":"好"}');
+});
+
+test('AI 请求遇到 503 High Demand 时自动重试并无缝降级至高可用备选模型', async () => {
+  const calledModels: string[] = [];
+  const mockFetcher = async (_key: string, model: string) => {
+    calledModels.push(model);
+    if (model === 'gemini-4-hydrogen') {
+      return new Response(
+        JSON.stringify({ error: { code: 503, message: 'This model is currently experiencing high demand.' } }),
+        { status: 503 }
+      );
+    }
+    return new Response(
+      JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'OK' }] }] }),
+      { status: 200 }
+    );
+  };
+
+  const res = await callGeminiWithFallback('test-key', 'gemini-4-hydrogen', 'OK', false, mockFetcher);
+  assert.equal(res.resp.ok, true);
+  assert.equal(res.didFallback, true);
+  assert.equal(res.usedModel, 'gemini-3.5-flash-lite');
+  // 首选模型尝试 + 短暂退避重试 1 次 + 切换至 gemini-3.5-flash-lite 成功
+  assert.deepEqual(calledModels, ['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
 });
 
 

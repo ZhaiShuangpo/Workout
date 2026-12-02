@@ -43,8 +43,13 @@ function AiSettingsModalContent({
   const handleTestConnection = async () => {
     setIsTesting(true);
     try {
-      await testGeminiConnection(apiKey, model);
-      toast('Gemini API 连接测试通过！');
+      const res = await testGeminiConnection(apiKey, model);
+      if (res.didFallback) {
+        setModel(res.usedModel);
+        toast(`连接通过！原模型高峰拥堵，已自动为您切换至空闲模型 ${res.usedModel}`);
+      } else {
+        toast(`Gemini API 连接测试通过 (${res.usedModel})！`);
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : '连接测试失败', 'error');
     } finally {
