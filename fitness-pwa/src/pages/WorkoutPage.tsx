@@ -1132,11 +1132,13 @@ export function WorkoutPage() {
       {/* 顶部会话状态与纤细进度条 */}
       <header style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <div className="page-header">
-          <h1 className="page-title" style={{ fontSize: '1.25rem' }}>
-            <span>{sessionTemplate ? sessionTemplate.name : '今日自由训练'}</span>
+          <h1 className="page-title" style={{ fontSize: '1.25rem', minWidth: 0 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {sessionTemplate ? sessionTemplate.name : '今日自由训练'}
+            </span>
           </h1>
           {isResting ? (
-            <span className="badge badge-primary num" style={{ fontSize: '0.8125rem', padding: '5px 11px' }}>
+            <span className="badge badge-primary num" style={{ fontSize: '0.8125rem', padding: '5px 11px', flexShrink: 0 }}>
               <span
                 className="pulse-dot"
                 style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--primary-color)' }}
@@ -1145,7 +1147,7 @@ export function WorkoutPage() {
             </span>
           ) : (
             templateTotal > 0 && (
-              <span className="badge badge-success num">
+              <span className="badge badge-success num" style={{ flexShrink: 0 }}>
                 {completedForTemplate}/{templateTotal} 达标
               </span>
             )
@@ -1297,7 +1299,8 @@ export function WorkoutPage() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '8px',
+            flexWrap: 'wrap',
+            gap: '6px 10px',
             fontSize: '0.8125rem'
           }}
         >
@@ -1390,11 +1393,11 @@ export function WorkoutPage() {
               value={rpe}
               onChange={e => setRpe(Number(e.target.value))}
               className="field num"
-              style={{ width: 'auto', minBlockSize: '32px', padding: '4px 8px', fontSize: '0.75rem', fontWeight: 700 }}
+              style={{ width: 'auto', minBlockSize: '30px', padding: '3px 8px', fontSize: '0.75rem', fontWeight: 700 }}
             >
               {[6, 7, 8, 9, 10].map(val => (
                 <option key={val} value={val}>
-                  {val === 8 ? '8 · 标准' : val === 9 ? '9 · 吃力' : val === 10 ? '10 · 极限' : `${val}`}
+                  {val === 8 ? '8 标准' : val === 9 ? '9 吃力' : val === 10 ? '10 极限' : `${val}`}
                 </option>
               ))}
             </select>
@@ -1413,7 +1416,7 @@ export function WorkoutPage() {
                     onClick={() => setSelectedRestTime(sec)}
                     className="num"
                     style={{
-                      padding: '4px 8px',
+                      padding: '4px 7px',
                       minBlockSize: '30px',
                       borderRadius: '8px',
                       fontSize: '0.75rem',
@@ -1539,7 +1542,8 @@ export function WorkoutPage() {
 }
 
 const inlineEditInputStyle: React.CSSProperties = {
-  width: '54px',
+  width: '66px',
+  minWidth: '60px',
   padding: '5px 6px',
   borderRadius: '8px',
   border: '1px solid var(--border-strong)',
@@ -1573,9 +1577,35 @@ function MetricControl({
   const clamp = (next: number) => Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, next));
   return (
     <div className="metric-card">
-      <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: '2px', minHeight: '22px' }}>
-        <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>{label}</span>
-        {extraButton || (suffix && <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontWeight: 600 }}>{suffix}</span>)}
+      <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px', minHeight: '22px' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{label}</span>
+        {extraButton || (suffix && <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{suffix}</span>)}
+      </div>
+
+      {/* 独立全宽数字输入框，小数(如 102.5 / 22.5)永不溢出截断 */}
+      <div className="metric-value-box">
+        <SmartNumberInput
+          ariaLabel={label}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={onChange}
+          style={{
+            width: '100%',
+            minWidth: 0,
+            fontSize: 'clamp(1.375rem, 5.5vw, 1.75rem)',
+            fontWeight: 800,
+            letterSpacing: '-0.02em',
+            fontVariantNumeric: 'tabular-nums',
+            textAlign: 'center',
+            border: 'none',
+            background: 'transparent',
+            color: 'var(--text-color)',
+            padding: '2px 4px',
+            lineHeight: 1.2
+          }}
+        />
       </div>
 
       <div className="metric-stepper">
@@ -1587,27 +1617,6 @@ function MetricControl({
         >
           <Minus size={17} strokeWidth={2.4} />
         </button>
-        <SmartNumberInput
-          ariaLabel={label}
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          onChange={onChange}
-          style={{
-            width: '100%',
-            minWidth: 0,
-            fontSize: '1.625rem',
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-            fontVariantNumeric: 'tabular-nums',
-            textAlign: 'center',
-            border: 'none',
-            background: 'transparent',
-            color: 'var(--text-color)',
-            padding: '2px 0'
-          }}
-        />
         <button
           type="button"
           aria-label={`增加${label}`}
@@ -1619,7 +1628,7 @@ function MetricControl({
       </div>
 
       {extraButton && suffix && (
-        <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', marginTop: '-4px' }}>{suffix}</div>
+        <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: '-2px' }}>{suffix}</div>
       )}
     </div>
   );

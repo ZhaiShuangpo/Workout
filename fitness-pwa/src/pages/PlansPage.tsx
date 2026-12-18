@@ -551,7 +551,7 @@ export function PlansPage() {
                           {isSelected && plan && (
                             <div
                               onClick={event => event.stopPropagation()}
-                              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(66px, 1fr))', gap: '8px' }}
+                              style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}
                             >
                               <PlanNumber label="组数" value={plan.targetSets} onChange={value => updatePlan(ex.id!, { targetSets: value })} />
                               {(mode === 'weight_reps' || mode === 'bodyweight_reps') && (
@@ -787,13 +787,14 @@ function PlanNumber({
         style={{
           width: '100%',
           minWidth: 0,
-          padding: '6px 8px',
+          padding: '7px 8px',
           borderRadius: '8px',
           border: '1px solid var(--border-strong)',
           backgroundColor: 'var(--surface-color)',
           color: 'var(--text-color)',
-          fontSize: '0.8125rem',
+          fontSize: '0.875rem',
           fontWeight: 700,
+          textAlign: 'center',
           fontVariantNumeric: 'tabular-nums'
         }}
       />

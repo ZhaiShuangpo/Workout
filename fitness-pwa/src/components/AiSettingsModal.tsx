@@ -251,10 +251,10 @@ function AiSettingsModalContent({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-            <div>
-              <label htmlFor="profile-age" className="field-label">
-                年龄 (选填)
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+            <div style={{ minWidth: 0 }}>
+              <label htmlFor="profile-age" className="field-label" style={{ whiteSpace: 'nowrap' }}>
+                年龄
               </label>
               <input
                 id="profile-age"
@@ -264,12 +264,12 @@ function AiSettingsModalContent({
                 value={age}
                 onChange={e => setAge(e.target.value)}
                 className="field num"
-                style={{ backgroundColor: 'var(--surface-color)' }}
+                style={{ backgroundColor: 'var(--surface-color)', padding: '8px', textAlign: 'center' }}
               />
             </div>
-            <div>
-              <label htmlFor="profile-height" className="field-label">
-                身高 cm
+            <div style={{ minWidth: 0 }}>
+              <label htmlFor="profile-height" className="field-label" style={{ whiteSpace: 'nowrap' }}>
+                身高 (cm)
               </label>
               <input
                 id="profile-height"
@@ -279,12 +279,12 @@ function AiSettingsModalContent({
                 value={height}
                 onChange={e => setHeight(e.target.value)}
                 className="field num"
-                style={{ backgroundColor: 'var(--surface-color)' }}
+                style={{ backgroundColor: 'var(--surface-color)', padding: '8px', textAlign: 'center' }}
               />
             </div>
-            <div>
-              <label htmlFor="profile-weight" className="field-label">
-                体重 kg
+            <div style={{ minWidth: 0 }}>
+              <label htmlFor="profile-weight" className="field-label" style={{ whiteSpace: 'nowrap' }}>
+                体重 (kg)
               </label>
               <input
                 id="profile-weight"
@@ -294,7 +294,7 @@ function AiSettingsModalContent({
                 value={weight}
                 onChange={e => setWeight(e.target.value)}
                 className="field num"
-                style={{ backgroundColor: 'var(--surface-color)' }}
+                style={{ backgroundColor: 'var(--surface-color)', padding: '8px', textAlign: 'center' }}
               />
             </div>
           </div>

@@ -71,27 +71,27 @@ export function WorkoutSummaryModal({
 
         {/* 核心战报 2x2 Bento */}
         <div className="bento-grid" style={{ marginBottom: '14px', textAlign: 'left' }}>
-          <div className="card-subtle">
+          <div className="card-subtle" style={{ minWidth: 0 }}>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>训练时长</div>
-            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px', color: 'var(--primary-color)' }}>
+            <div className="num" style={{ fontSize: 'clamp(1.0625rem, 4.4vw, 1.25rem)', fontWeight: 800, marginTop: '4px', color: 'var(--primary-color)', whiteSpace: 'nowrap' }}>
               {data.durationMinutes} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>分钟</span>
             </div>
           </div>
-          <div className="card-subtle">
+          <div className="card-subtle" style={{ minWidth: 0 }}>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>累计容量</div>
-            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px', color: 'var(--success-color)' }}>
+            <div className="num" style={{ fontSize: 'clamp(1.0625rem, 4.4vw, 1.25rem)', fontWeight: 800, marginTop: '4px', color: 'var(--success-color)', whiteSpace: 'nowrap' }}>
               {Math.round(data.totalVolumeKg).toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>kg</span>
             </div>
           </div>
-          <div className="card-subtle">
+          <div className="card-subtle" style={{ minWidth: 0 }}>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>完成正式组</div>
-            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px' }}>
+            <div className="num" style={{ fontSize: 'clamp(1.0625rem, 4.4vw, 1.25rem)', fontWeight: 800, marginTop: '4px', whiteSpace: 'nowrap' }}>
               {data.totalSets} <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>组</span>
             </div>
           </div>
-          <div className="card-subtle">
+          <div className="card-subtle" style={{ minWidth: 0 }}>
             <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>动作达标</div>
-            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px' }}>
+            <div className="num" style={{ fontSize: 'clamp(1.0625rem, 4.4vw, 1.25rem)', fontWeight: 800, marginTop: '4px', whiteSpace: 'nowrap' }}>
               {data.completedExercisesCount}/{data.totalExercisesCount}
             </div>
           </div>

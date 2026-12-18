@@ -287,9 +287,9 @@ function SessionCard({
                       borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)'
                     }}
                   >
-                    <span style={{ color: 'var(--text-muted)', minWidth: '48px' }}>第 {idx + 1} 组</span>
-                    <span style={{ flex: 1, textAlign: 'center', fontWeight: 650 }}>{formatRecordedSet(set, exercise)}</span>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', textAlign: 'right' }}>
+                    <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>第 {idx + 1} 组</span>
+                    <span style={{ flex: 1, minWidth: 0, textAlign: 'center', fontWeight: 650, paddingInline: '6px' }}>{formatRecordedSet(set, exercise)}</span>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', textAlign: 'right', flexShrink: 0 }}>
                       {!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}
                       {set.rpe ? ` · RPE ${set.rpe}` : ''}
                     </span>
@@ -841,7 +841,7 @@ export function ProfilePage() {
             value={inputWeight}
             onChange={e => setInputWeight(e.target.value)}
             className="field num"
-            style={{ flex: 1, fontWeight: 650 }}
+            style={{ flex: 1, minWidth: 0, fontWeight: 650 }}
           />
           <button type="button" onClick={handleSaveWeight} className="btn btn-primary" style={{ whiteSpace: 'nowrap' }}>
             记录体重
