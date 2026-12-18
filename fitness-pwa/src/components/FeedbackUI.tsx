@@ -58,7 +58,6 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     toastTimerRef.current = window.setTimeout(() => setToastState(null), 2200);
   }, []);
 
-  // 利用原生 popover="manual" 将 Toast 提升至浏览器 Top Layer 最顶层，避免被打开中的 <dialog> 遮挡
   useEffect(() => {
     const el = toastElRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
     if (!el || typeof el.showPopover !== 'function') return;
@@ -70,7 +69,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         }
         el.showPopover();
       } catch {
-        // 忽略不支持或状态切换瞬时异常，回退普通 fixed 渲染
+        // ignore
       }
     } else {
       try {
@@ -138,15 +137,15 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         isOpen={Boolean(confirmState)}
         onClose={() => closeConfirm('cancel')}
         ariaLabelledBy="confirm-dialog-title"
-        maxWidth="340px"
+        maxWidth="348px"
         padding="20px"
       >
         {confirmState && (
           <div>
-            <h3 id="confirm-dialog-title" style={{ margin: '0 0 8px 0', fontSize: '16px' }}>
+            <h3 id="confirm-dialog-title" className="modal-title" style={{ marginBottom: '8px' }}>
               {confirmState.options.title}
             </h3>
-            <p style={{ margin: '0 0 18px 0', fontSize: '13px', lineHeight: 1.5, opacity: 0.85 }}>
+            <p style={{ margin: '0 0 18px', fontSize: '0.8125rem', lineHeight: 1.55, color: 'var(--text-secondary)' }}>
               {confirmState.options.message}
             </p>
             <div style={{ display: 'flex', flexDirection: confirmState.options.secondaryText ? 'column' : 'row', gap: '8px' }}>
@@ -155,33 +154,16 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     onClick={() => closeConfirm('confirm')}
-                    style={{
-                      width: '100%',
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      backgroundColor: confirmState.options.danger ? 'var(--danger-color)' : 'var(--primary-color)',
-                      color: '#fff',
-                      fontWeight: 'bold',
-                      fontSize: '14px',
-                      cursor: 'pointer'
-                    }}
+                    className={`btn ${confirmState.options.danger ? 'btn-danger-solid' : 'btn-primary'}`}
+                    style={{ width: '100%' }}
                   >
                     {confirmState.options.confirmText || '确认'}
                   </button>
                   <button
                     type="button"
                     onClick={() => closeConfirm('secondary')}
-                    style={{
-                      width: '100%',
-                      padding: '9px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-color)',
-                      color: 'var(--text-color)',
-                      fontSize: '13px',
-                      cursor: 'pointer'
-                    }}
+                    className="btn btn-secondary"
+                    style={{ width: '100%' }}
                   >
                     {confirmState.options.secondaryText}
                   </button>
@@ -189,17 +171,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                     type="button"
                     autoFocus={Boolean(confirmState.options.danger)}
                     onClick={() => closeConfirm('cancel')}
-                    style={{
-                      width: '100%',
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      backgroundColor: 'transparent',
-                      color: 'var(--text-color)',
-                      opacity: 0.7,
-                      fontSize: '13px',
-                      cursor: 'pointer'
-                    }}
+                    className="btn btn-ghost"
+                    style={{ width: '100%', borderColor: 'transparent' }}
                   >
                     {confirmState.options.cancelText || '取消'}
                   </button>
@@ -210,33 +183,16 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                     type="button"
                     autoFocus={Boolean(confirmState.options.danger)}
                     onClick={() => closeConfirm('cancel')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'transparent',
-                      color: 'var(--text-color)',
-                      fontSize: '14px',
-                      cursor: 'pointer'
-                    }}
+                    className="btn btn-ghost"
+                    style={{ flex: 1 }}
                   >
                     {confirmState.options.cancelText || '取消'}
                   </button>
                   <button
                     type="button"
                     onClick={() => closeConfirm('confirm')}
-                    style={{
-                      flex: 1,
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      backgroundColor: confirmState.options.danger ? 'var(--danger-color)' : 'var(--primary-color)',
-                      color: '#fff',
-                      fontWeight: 'bold',
-                      fontSize: '14px',
-                      cursor: 'pointer'
-                    }}
+                    className={`btn ${confirmState.options.danger ? 'btn-danger-solid' : 'btn-primary'}`}
+                    style={{ flex: 1 }}
                   >
                     {confirmState.options.confirmText || '确认'}
                   </button>
@@ -251,7 +207,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
         isOpen={Boolean(promptState)}
         onClose={() => closePrompt(null)}
         ariaLabelledBy="prompt-dialog-title"
-        maxWidth="340px"
+        maxWidth="348px"
         padding="20px"
       >
         {promptState && (
@@ -261,7 +217,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               closePrompt(promptState.value);
             }}
           >
-            <h3 id="prompt-dialog-title" style={{ margin: '0 0 10px 0', fontSize: '16px' }}>
+            <h3 id="prompt-dialog-title" className="modal-title" style={{ marginBottom: '12px' }}>
               {promptState.options.title}
             </h3>
             <input
@@ -275,49 +231,14 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                   e.preventDefault();
                 }
               }}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-color)',
-                color: 'var(--text-color)',
-                fontSize: '14px',
-                marginBottom: '16px',
-                outline: 'none'
-              }}
+              className="field"
+              style={{ marginBottom: '16px' }}
             />
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => closePrompt(null)}
-                style={{
-                  flex: 1,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-color)',
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
-              >
+              <button type="button" onClick={() => closePrompt(null)} className="btn btn-ghost" style={{ flex: 1 }}>
                 取消
               </button>
-              <button
-                type="submit"
-                style={{
-                  flex: 1,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: 'var(--primary-color)',
-                  color: '#fff',
-                  fontWeight: 'bold',
-                  fontSize: '14px',
-                  cursor: 'pointer'
-                }}
-              >
+              <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
                 {promptState.options.confirmText || '保存'}
               </button>
             </div>

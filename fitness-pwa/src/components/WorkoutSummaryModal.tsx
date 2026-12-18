@@ -1,4 +1,4 @@
-import { Award, RefreshCw, Settings, Sparkles } from 'lucide-react';
+import { Award, RefreshCw, Settings, Sparkles, Trophy, Flame } from 'lucide-react';
 import type { AiWorkoutAnalysis } from '../domain/aiCoach';
 import { AiAnalysisLoadingCard, AiAnalysisReportCard } from './AiAnalysisView';
 import { ModalDialog } from './ModalDialog';
@@ -42,39 +42,56 @@ export function WorkoutSummaryModal({
       isOpen={true}
       onClose={onClose}
       ariaLabelledBy="workout-summary-dialog-title"
-      maxWidth="420px"
+      maxWidth="430px"
       padding="20px"
     >
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: '34px', marginBottom: '4px' }}>🎉</div>
-        <h2 id="workout-summary-dialog-title" style={{ margin: '0 0 4px', fontSize: '20px' }}>
-          今日训练圆满完成！
+        <div
+          style={{
+            width: '54px',
+            height: '54px',
+            borderRadius: '18px',
+            background: 'linear-gradient(145deg var(--in-oklab), var(--amber-soft), var(--success-soft))',
+            border: '1px solid var(--amber-border)',
+            color: 'var(--amber-color)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: '10px'
+          }}
+        >
+          <Trophy size={26} />
+        </div>
+        <h2 id="workout-summary-dialog-title" style={{ margin: '0 0 4px', fontSize: '1.25rem', fontWeight: 800 }}>
+          本次训练圆满完成
         </h2>
-        <p style={{ margin: '0 0 16px', fontSize: '12px', opacity: 0.65 }}>每一滴汗水都在塑造更强大的你</p>
+        <p style={{ margin: '0 0 16px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+          每一组扎实的执行都在积累长期力量
+        </p>
 
-        {/* 核心战报指标 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginBottom: '16px' }}>
-          <div style={{ background: 'var(--bg-color)', padding: '10px', borderRadius: '12px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>训练时长</div>
-            <div style={{ fontSize: '19px', fontWeight: 'bold', marginTop: '3px', color: 'var(--primary-color)' }}>
-              {data.durationMinutes} <span style={{ fontSize: '12px' }}>分钟</span>
+        {/* 核心战报 2x2 Bento */}
+        <div className="bento-grid" style={{ marginBottom: '14px', textAlign: 'left' }}>
+          <div className="card-subtle">
+            <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>训练时长</div>
+            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px', color: 'var(--primary-color)' }}>
+              {data.durationMinutes} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>分钟</span>
             </div>
           </div>
-          <div style={{ background: 'var(--bg-color)', padding: '10px', borderRadius: '12px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>累计训练容量</div>
-            <div style={{ fontSize: '19px', fontWeight: 'bold', marginTop: '3px', color: 'var(--success-color)' }}>
-              {Math.round(data.totalVolumeKg).toLocaleString()} <span style={{ fontSize: '12px' }}>kg</span>
+          <div className="card-subtle">
+            <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>累计容量</div>
+            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px', color: 'var(--success-color)' }}>
+              {Math.round(data.totalVolumeKg).toLocaleString()} <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>kg</span>
             </div>
           </div>
-          <div style={{ background: 'var(--bg-color)', padding: '10px', borderRadius: '12px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>完成总组数</div>
-            <div style={{ fontSize: '19px', fontWeight: 'bold', marginTop: '3px' }}>
-              {data.totalSets} <span style={{ fontSize: '12px' }}>组</span>
+          <div className="card-subtle">
+            <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>完成正式组</div>
+            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px' }}>
+              {data.totalSets} <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>组</span>
             </div>
           </div>
-          <div style={{ background: 'var(--bg-color)', padding: '10px', borderRadius: '12px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.7 }}>动作达标数</div>
-            <div style={{ fontSize: '19px', fontWeight: 'bold', marginTop: '3px' }}>
+          <div className="card-subtle">
+            <div style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)', fontWeight: 600 }}>动作达标</div>
+            <div className="num" style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px' }}>
               {data.completedExercisesCount}/{data.totalExercisesCount}
             </div>
           </div>
@@ -84,27 +101,28 @@ export function WorkoutSummaryModal({
         {data.newPrs.length > 0 && (
           <div
             style={{
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(239, 68, 68, 0.15))',
-              border: '1px solid rgba(245, 158, 11, 0.4)',
-              borderRadius: '12px',
+              background: 'linear-gradient(135deg var(--in-oklab), var(--amber-soft), var(--danger-soft))',
+              border: '1px solid var(--amber-border)',
+              borderRadius: '14px',
               padding: '12px',
-              marginBottom: '16px',
+              marginBottom: '14px',
               textAlign: 'left'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f59e0b', fontWeight: 'bold', fontSize: '13px', marginBottom: '6px' }}>
-              <Award size={16} />
-              <span>🔥 达成全新个人纪录 (PR)！</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--amber-color)', fontWeight: 750, fontSize: '0.8125rem', marginBottom: '6px' }}>
+              <Award size={15} />
+              <Flame size={14} />
+              <span>达成全新个人纪录 (PR)</span>
             </div>
             {data.newPrs.map(pr => (
-              <div key={pr.exerciseName} style={{ fontSize: '12px', marginTop: '4px' }}>
-                • <strong>{pr.exerciseName}</strong>：{pr.setSummary} (推测1RM达 <strong>{pr.estimated1RM}kg</strong>)
+              <div key={pr.exerciseName} className="num" style={{ fontSize: '0.75rem', marginTop: '4px', lineHeight: 1.5 }}>
+                · <strong>{pr.exerciseName}</strong>：{pr.setSummary}（估算 1RM <strong>{pr.estimated1RM} kg</strong>）
               </div>
             ))}
           </div>
         )}
 
-        {/* AI 专家团自动复盘区块（仅在有效训练时展示） */}
+        {/* AI 专家团自动复盘区块 */}
         {data.isValidWorkout && (
           <>
             {aiStatus === 'loading' && <AiAnalysisLoadingCard statusText={aiStage} />}
@@ -116,41 +134,28 @@ export function WorkoutSummaryModal({
             {aiStatus === 'missing_key' && (
               <div
                 style={{
-                  backgroundColor: 'var(--bg-color)',
-                  border: '1px dashed var(--primary-color)',
-                  borderRadius: '12px',
+                  backgroundColor: 'var(--ai-soft)',
+                  border: '1px dashed var(--ai-border)',
+                  borderRadius: '14px',
                   padding: '14px',
-                  marginBottom: '16px',
+                  marginBottom: '14px',
                   textAlign: 'left'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: 'var(--primary-color)', marginBottom: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8125rem', fontWeight: 750, color: 'var(--ai-accent)', marginBottom: '5px' }}>
                   <Sparkles size={15} />
                   <span>解锁 AI 教练 · 结构专家 · 营养师复盘</span>
                 </div>
-                <p style={{ margin: '0 0 10px', fontSize: '12px', opacity: 0.78, lineHeight: 1.5 }}>
-                  配置 Gemini API Key 后，每次有效训练结束都会自动结合您的历史表现与身体情况给出专业指导。
+                <p style={{ margin: '0 0 10px', fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  配置 Gemini API Key 后，每次有效训练结束都会结合历史负荷与身体指标给出专业指导。
                 </p>
                 <button
                   type="button"
                   onClick={onOpenAiSettings}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--primary-color)',
-                    backgroundColor: 'rgba(37, 99, 235, 0.1)',
-                    color: 'var(--primary-color)',
-                    fontWeight: 'bold',
-                    fontSize: '12px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '5px'
-                  }}
+                  className="btn btn-primary"
+                  style={{ width: '100%', minBlockSize: '38px', fontSize: '0.8125rem' }}
                 >
-                  <Settings size={13} /> 立即配置 API Key 并分析本次训练
+                  <Settings size={14} /> 配置 API Key 并分析本次训练
                 </button>
               </div>
             )}
@@ -158,54 +163,31 @@ export function WorkoutSummaryModal({
             {aiStatus === 'error' && (
               <div
                 style={{
-                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  borderRadius: '12px',
+                  backgroundColor: 'var(--danger-soft)',
+                  border: '1px solid var(--danger-border)',
+                  borderRadius: '14px',
                   padding: '12px',
-                  marginBottom: '16px',
+                  marginBottom: '14px',
                   textAlign: 'left'
                 }}
               >
-                <div style={{ fontSize: '12px', color: 'var(--danger-color)', fontWeight: 'bold', marginBottom: '8px' }}>
-                  ⚠️ {aiError || 'AI 分析请求未完成'}
+                <div style={{ fontSize: '0.75rem', color: 'var(--danger-color)', fontWeight: 700, marginBottom: '8px', lineHeight: 1.5 }}>
+                  {aiError || 'AI 分析请求未完成'}
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={onRetryAi}
-                    style={{
-                      flex: 1,
-                      padding: '7px 10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      backgroundColor: 'var(--primary-color)',
-                      color: '#fff',
-                      fontSize: '12px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px'
-                    }}
+                    className="btn btn-primary"
+                    style={{ flex: 1, minBlockSize: '36px', fontSize: '0.75rem' }}
                   >
-                    <RefreshCw size={13} /> 重试 AI 分析
+                    <RefreshCw size={13} /> 重试分析
                   </button>
                   <button
                     type="button"
                     onClick={onOpenAiSettings}
-                    style={{
-                      padding: '7px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      backgroundColor: 'var(--bg-color)',
-                      color: 'var(--text-color)',
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
+                    className="btn btn-secondary"
+                    style={{ minBlockSize: '36px', fontSize: '0.75rem' }}
                   >
                     <Settings size={13} /> 检查配置
                   </button>
@@ -218,21 +200,10 @@ export function WorkoutSummaryModal({
         <button
           type="button"
           onClick={onClose}
-          style={{
-            width: '100%',
-            padding: '13px',
-            borderRadius: '12px',
-            backgroundColor: aiStatus === 'loading' ? 'var(--bg-color)' : 'var(--primary-color)',
-            color: aiStatus === 'loading' ? 'var(--text-color)' : '#fff',
-            border: aiStatus === 'loading' ? '1px solid var(--border-color)' : 'none',
-            fontWeight: 'bold',
-            fontSize: aiStatus === 'loading' ? '13px' : '15px',
-            opacity: aiStatus === 'loading' ? 0.8 : 1,
-            cursor: 'pointer',
-            boxShadow: aiStatus === 'loading' ? 'none' : '0 4px 12px rgba(37, 99, 235, 0.3)'
-          }}
+          className={`btn ${aiStatus === 'loading' ? 'btn-secondary' : 'btn-primary'}`}
+          style={{ width: '100%', minBlockSize: '46px', fontSize: aiStatus === 'loading' ? '0.8125rem' : '0.9375rem' }}
         >
-          {aiStatus === 'loading' ? '分析中（点击可后台保存至历史）' : '太棒了，完成！'}
+          {aiStatus === 'loading' ? '分析中（点击可后台保存至历史）' : '完成并返回'}
         </button>
       </div>
     </ModalDialog>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { db, exerciseDefaults, type Exercise } from '../db';
 import { useFeedback } from './FeedbackUI';
 import { ModalDialog } from './ModalDialog';
-import { X, Dumbbell, Save } from 'lucide-react';
+import { X, Dumbbell, Save, Check } from 'lucide-react';
 
 interface CustomExerciseModalProps {
   exercise?: Exercise | null;
@@ -130,191 +130,141 @@ function CustomExerciseModalContent({
 
   return (
     <div>
-      {/* 头部 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{
-            width: '34px', height: '34px', borderRadius: '8px',
-            backgroundColor: 'rgba(37, 99, 235, 0.12)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: 'var(--primary-color)'
-          }}>
+      <div className="modal-head">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="modal-icon-badge" style={{ background: 'var(--primary-soft)', color: 'var(--primary-color)', border: '1px solid var(--primary-border)' }}>
             <Dumbbell size={18} />
           </div>
           <div>
-            <h3 id="custom-exercise-dialog-title" style={{ margin: 0, fontSize: '17px', fontWeight: 'bold' }}>
+            <h3 id="custom-exercise-dialog-title" className="modal-title">
               {isEditing ? '编辑自定义动作' : '添加自定义动作'}
             </h3>
-            <span style={{ fontSize: '11px', opacity: 0.6 }}>完善动作细节，更精准贴合您的训练习惯</span>
+            <span className="modal-subtitle">完善动作细节，精准贴合你的训练习惯</span>
           </div>
         </div>
-        <button
-          type="button"
-          aria-label="关闭动作弹窗"
-          onClick={onClose}
-          style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', padding: '4px', display: 'flex', opacity: 0.7 }}
-        >
-          <X size={20} />
+        <button type="button" aria-label="关闭动作弹窗" onClick={onClose} className="modal-close-btn">
+          <X size={17} />
         </button>
       </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* 动作名称 */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-              动作名称 <span style={{ color: 'var(--danger-color)' }}>*</span>
-            </label>
-            <input
-              type="text"
-              placeholder="例如：上斜哑铃卧推、死挂悬垂"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              style={inputStyle}
-              required
-            />
-          </div>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
+        <div>
+          <label htmlFor="custom-ex-name" className="field-label">
+            动作名称 <span style={{ color: 'var(--danger-color)' }}>*</span>
+          </label>
+          <input
+            id="custom-ex-name"
+            type="text"
+            placeholder="例如：上斜哑铃卧推、死挂悬垂"
+            value={name}
+            onChange={e => setName(e.target.value)}
+            className="field"
+            required
+          />
+        </div>
 
-          {/* 部位与器械（并排） */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-                所属部位
-              </label>
-              <select
-                value={muscleGroup}
-                onChange={e => setMuscleGroup(e.target.value)}
-                style={inputStyle}
-              >
-                {MUSCLE_GROUPS.map(m => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-                器械类型
-              </label>
-              <select
-                value={equipment}
-                onChange={e => setEquipment(e.target.value)}
-                style={inputStyle}
-              >
-                {EQUIPMENT_OPTIONS.map(eq => (
-                  <option key={eq} value={eq}>{eq}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* 记录类型选择 */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-              记录模式（计数 vs 计时）
+            <label htmlFor="custom-ex-muscle" className="field-label">
+              所属部位
             </label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {RECORDING_MODES.map(item => {
-                const isSelected = recordingMode === item.value;
-                return (
-                  <div
-                    key={item.value}
-                    onClick={() => handleModeChange(item.value)}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: `1px solid ${isSelected ? 'var(--primary-color)' : 'var(--border-color)'}`,
-                      backgroundColor: isSelected ? 'rgba(37, 99, 235, 0.08)' : 'var(--bg-color)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '2px',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '13px', fontWeight: isSelected ? 'bold' : 'normal', color: isSelected ? 'var(--primary-color)' : 'var(--text-color)' }}>
-                        {item.label}
-                      </span>
-                      {isSelected && (
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--primary-color)' }} />
-                      )}
-                    </div>
-                    <span style={{ fontSize: '11px', opacity: 0.65 }}>
-                      {item.desc}
+            <select id="custom-ex-muscle" value={muscleGroup} onChange={e => setMuscleGroup(e.target.value)} className="field">
+              {MUSCLE_GROUPS.map(m => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="custom-ex-equipment" className="field-label">
+              器械类型
+            </label>
+            <select id="custom-ex-equipment" value={equipment} onChange={e => setEquipment(e.target.value)} className="field">
+              {EQUIPMENT_OPTIONS.map(eq => (
+                <option key={eq} value={eq}>
+                  {eq}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label">记录模式（计数 vs 计时）</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {RECORDING_MODES.map(item => {
+              const isSelected = recordingMode === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleModeChange(item.value)}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '11px',
+                    border: `1px solid ${isSelected ? 'var(--primary-color)' : 'var(--border-color)'}`,
+                    backgroundColor: isSelected ? 'var(--primary-soft)' : 'var(--bg-color)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                    textAlign: 'left',
+                    color: 'var(--text-color)'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                    <span style={{ fontSize: '0.8125rem', fontWeight: isSelected ? 750 : 600, color: isSelected ? 'var(--primary-color)' : 'var(--text-color)' }}>
+                      {item.label}
                     </span>
+                    {isSelected && <Check size={14} color="var(--primary-color)" strokeWidth={2.8} />}
                   </div>
-                );
-              })}
-            </div>
+                  <span style={{ fontSize: '0.6875rem', color: 'var(--text-secondary)' }}>{item.desc}</span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* 器械孔位 / 档位备忘 */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-              器械孔位 / 调节备忘（选填）
-            </label>
-            <input
-              type="text"
-              placeholder="例如：座椅高4档，靠背孔位2"
-              value={note}
-              onChange={e => setNote(e.target.value)}
-              style={inputStyle}
-            />
-          </div>
+        <div>
+          <label htmlFor="custom-ex-note" className="field-label">
+            器械孔位 / 调节备忘（选填）
+          </label>
+          <input
+            id="custom-ex-note"
+            type="text"
+            placeholder="例如：座椅高4档，靠背孔位2"
+            value={note}
+            onChange={e => setNote(e.target.value)}
+            className="field"
+          />
+        </div>
 
-          {/* 动作要领与描述 */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '6px' }}>
-              动作描述 / 发力要领（选填）
-            </label>
-            <textarea
-              rows={2}
-              placeholder="记录动作规范、注意事项或发力提示..."
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              style={{ ...inputStyle, resize: 'vertical' }}
-            />
-          </div>
+        <div>
+          <label htmlFor="custom-ex-desc" className="field-label">
+            动作描述 / 发力要领（选填）
+          </label>
+          <textarea
+            id="custom-ex-desc"
+            rows={2}
+            placeholder="记录动作规范、注意事项或发力提示..."
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            className="field"
+            style={{ resize: 'vertical', minBlockSize: '64px' }}
+          />
+        </div>
 
-          {/* 底部操作按钮 */}
-          <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                flex: 1, padding: '10px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'transparent',
-                color: 'var(--text-color)',
-                fontSize: '14px',
-                cursor: 'pointer'
-              }}
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              style={{
-                flex: 1.6, padding: '10px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: 'var(--primary-color)',
-                color: '#fff',
-                fontSize: '14px',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                opacity: isSubmitting ? 0.7 : 1
-              }}
-            >
-              <Save size={16} /> {isEditing ? '保存修改' : '保存动作'}
-            </button>
-          </div>
-        </form>
+        <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+          <button type="button" onClick={onClose} className="btn btn-ghost" style={{ flex: 1 }}>
+            取消
+          </button>
+          <button type="submit" disabled={isSubmitting} className="btn btn-primary" style={{ flex: 1.5 }}>
+            <Save size={15} /> {isEditing ? '保存修改' : '保存动作'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -337,14 +287,3 @@ export function CustomExerciseModal({ exercise, isOpen, onClose, onSaved }: Cust
     </ModalDialog>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '9px 11px',
-  borderRadius: '8px',
-  border: '1px solid var(--border-color)',
-  backgroundColor: 'var(--bg-color)',
-  color: 'var(--text-color)',
-  fontSize: '13px',
-  boxSizing: 'border-box'
-};

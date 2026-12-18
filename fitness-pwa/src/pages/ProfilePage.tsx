@@ -14,7 +14,26 @@ import { SvgBarChart, SvgLineChart } from '../components/SimpleCharts';
 import { AiSettingsModal } from '../components/AiSettingsModal';
 import { AiAnalysisLoadingCard, AiAnalysisReportCard } from '../components/AiAnalysisView';
 import { useFeedback } from '../components/FeedbackUI';
-import { Activity, Calendar, Zap, Trash2, ChevronDown, ChevronUp, TrendingUp, Flame, Scale, Download, Upload, Moon, Sun, Edit3, Sparkles, RefreshCw } from 'lucide-react';
+import {
+  Activity,
+  Calendar,
+  Zap,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  TrendingUp,
+  Flame,
+  Scale,
+  Download,
+  Upload,
+  Moon,
+  Sun,
+  Edit3,
+  Sparkles,
+  RefreshCw,
+  Dumbbell,
+  Clock
+} from 'lucide-react';
 
 function SessionCard({
   session,
@@ -114,41 +133,19 @@ function SessionCard({
   };
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-color)',
-        padding: '16px',
-        borderRadius: '12px',
-        border: '1px solid var(--border-color)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px'
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 'bold', fontSize: '16px' }}>{templateName}</span>
+    <article className="card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', minWidth: 0 }}>
+          <span style={{ fontWeight: 750, fontSize: '0.9375rem' }}>{templateName}</span>
           {savedAnalysis && (
-            <span
-              style={{
-                fontSize: '10px',
-                padding: '2px 6px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(37, 99, 235, 0.12)',
-                color: 'var(--primary-color)',
-                fontWeight: 'bold',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px'
-              }}
-            >
+            <span className="badge badge-ai" style={{ padding: '2px 7px' }}>
               <Sparkles size={10} /> AI复盘
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ fontSize: '12px', opacity: 0.7, display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Calendar size={14} /> {dateStr}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <span className="num" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <Calendar size={12} /> {dateStr}
           </span>
           <button
             type="button"
@@ -169,63 +166,61 @@ function SessionCard({
                 toast('训练记录已删除', 'info');
               }
             }}
-            style={{ background: 'none', border: 'none', color: 'var(--danger-color)', cursor: 'pointer', padding: 0, display: 'flex' }}
+            className="icon-btn-sm"
+            style={{ width: '28px', height: '28px', color: 'var(--danger-color)' }}
           >
-            <Trash2 size={16} />
+            <Trash2 size={14} />
           </button>
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px', opacity: 0.85 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-          时长: {durationStr}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8125rem' }}>
+        <span className="num" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--text-secondary)' }}>
+          <Clock size={13} />
+          {durationStr}
           {session.endTime && (
             <button
               type="button"
+              aria-label="修正训练时长"
               title="修正训练时长"
               onClick={handleEditDuration}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-color)',
-                opacity: 0.55,
-                cursor: 'pointer',
-                padding: '0 2px',
-                display: 'inline-flex',
-                alignItems: 'center'
-              }}
+              className="icon-btn-sm"
+              style={{ width: '24px', height: '24px' }}
             >
               <Edit3 size={12} />
             </button>
           )}
         </span>
-        <span style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>
-          容量: {Math.round(totalVolume).toLocaleString()} kg
+        <span className="num" style={{ fontWeight: 750, color: 'var(--primary-color)' }}>
+          容量 {Math.round(totalVolume).toLocaleString()} kg
         </span>
       </div>
 
       <button
         type="button"
+        aria-expanded={isExpanded}
         onClick={() => setIsExpanded(!isExpanded)}
         style={{
           background: 'none',
           border: 'none',
-          color: 'var(--text-color)',
-          opacity: 0.6,
+          borderTop: '1px solid var(--border-color)',
+          color: 'var(--text-muted)',
           cursor: 'pointer',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          padding: '8px 0 0 0',
-          marginTop: '4px',
-          borderTop: '1px dashed var(--border-color)'
+          gap: '4px',
+          padding: '8px 0 0',
+          fontSize: '0.75rem',
+          fontWeight: 600
         }}
       >
-        {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+        <span>{isExpanded ? '收起明细' : `展开 ${orderedExerciseGroups.length} 个动作明细`}</span>
+        {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
       </button>
 
       {isExpanded && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '4px' }}>
           {isGeneratingAi && <AiAnalysisLoadingCard statusText={aiStage} />}
 
           {!isGeneratingAi && savedAnalysis && (
@@ -236,7 +231,7 @@ function SessionCard({
                 followUps={session.aiFollowUps}
                 compact
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
                 <button
                   type="button"
                   onClick={handleRunAiReview}
@@ -244,15 +239,16 @@ function SessionCard({
                     background: 'none',
                     border: 'none',
                     color: 'var(--primary-color)',
-                    fontSize: '11px',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '4px',
-                    opacity: 0.85
+                    padding: '4px 6px'
                   }}
                 >
-                  <RefreshCw size={11} /> 重新生成 AI 复盘
+                  <RefreshCw size={12} /> 重新生成 AI 复盘
                 </button>
               </div>
             </div>
@@ -262,23 +258,10 @@ function SessionCard({
             <button
               type="button"
               onClick={handleRunAiReview}
-              style={{
-                width: '100%',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                border: '1px dashed var(--primary-color)',
-                backgroundColor: 'rgba(37, 99, 235, 0.06)',
-                color: 'var(--primary-color)',
-                fontSize: '12px',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '5px'
-              }}
+              className="btn btn-dashed"
+              style={{ minBlockSize: '42px', fontSize: '0.8125rem', borderRadius: '12px' }}
             >
-              <Sparkles size={14} /> 生成本次训练 AI 专家团复盘
+              <Sparkles size={15} /> 生成本次训练 AI 专家团复盘
             </button>
           )}
 
@@ -287,33 +270,26 @@ function SessionCard({
             const exName = exercise?.name || '未知动作';
             const isCardio = exercise?.type === 'cardio';
             return (
-              <div
-                key={exerciseId}
-                style={{
-                  backgroundColor: 'var(--bg-color)',
-                  padding: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)'
-                }}
-              >
-                <div style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', color: 'var(--primary-color)' }}>
+              <div key={exerciseId} className="card-subtle" style={{ padding: '11px 12px' }}>
+                <div style={{ fontWeight: 750, fontSize: '0.875rem', marginBottom: '6px', color: 'var(--primary-color)' }}>
                   {exName}
                 </div>
                 {setsArray.map((set, idx) => (
                   <div
                     key={set.id}
+                    className="num"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      fontSize: '13px',
-                      opacity: 0.85,
-                      padding: '4px 0',
+                      alignItems: 'center',
+                      fontSize: '0.8125rem',
+                      padding: '5px 0',
                       borderBottom: idx === setsArray.length - 1 ? 'none' : '1px solid var(--border-color)'
                     }}
                   >
-                    <span>第 {idx + 1} 组</span>
-                    <span style={{ flex: 1, textAlign: 'center' }}>{formatRecordedSet(set, exercise)}</span>
-                    <span>
+                    <span style={{ color: 'var(--text-muted)', minWidth: '48px' }}>第 {idx + 1} 组</span>
+                    <span style={{ flex: 1, textAlign: 'center', fontWeight: 650 }}>{formatRecordedSet(set, exercise)}</span>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', textAlign: 'right' }}>
                       {!isCardio && (set.setKind ? SET_KIND_LABELS[set.setKind] : '正式')}
                       {set.rpe ? ` · RPE ${set.rpe}` : ''}
                     </span>
@@ -324,7 +300,7 @@ function SessionCard({
           })}
         </div>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -340,7 +316,6 @@ export function ProfilePage() {
     applyTheme(next);
   };
 
-  // 从 Dexie 获取数据
   const sessionsQuery = useLiveQuery(() => db.workoutSessions.orderBy('startTime').reverse().toArray());
   const setsQuery = useLiveQuery(() => db.workoutSets.toArray());
   const templatesQuery = useLiveQuery(() => db.workoutTemplates.toArray());
@@ -352,7 +327,6 @@ export function ProfilePage() {
   const templates = useMemo(() => templatesQuery || [], [templatesQuery]);
   const exercises = useMemo(() => exercisesQuery || [], [exercisesQuery]);
 
-  // 预构建 O(1) 查找哈希表，消除渲染时 O(N*M) 重复遍历
   const exerciseMap = useMemo(() => {
     const map = new Map<number, Exercise>();
     for (const ex of exercises) {
@@ -388,7 +362,6 @@ export function ProfilePage() {
   const [selectedExerciseId, setSelectedExerciseId] = useState<number>(0);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(15);
 
-  // 体重追踪相关
   const bodyMetrics = useLiveQuery(() => db.bodyMetrics.orderBy('date').reverse().toArray());
   const bodyMetricsList = useMemo(() => bodyMetrics || [], [bodyMetrics]);
   const bodyWeight = bodyMetricsList[0]?.weight || profile?.weight || 70;
@@ -431,7 +404,7 @@ export function ProfilePage() {
 
   const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    e.currentTarget.value = ''; // 重置 input 以支持重复选择同一备份文件
+    e.currentTarget.value = '';
     if (!file) return;
 
     const res = await confirmDialog({
@@ -450,10 +423,8 @@ export function ProfilePage() {
     }
   };
 
-  // 核心统计指标汇总（严格统计已完成的会话，并使用当次训练保存的历史体重基准）
   const coreStats = useMemo(() => {
     const totalCount = completedSessions.length;
-
     let totalDurationMs = 0;
     let totalVolumeKg = 0;
 
@@ -478,7 +449,6 @@ export function ProfilePage() {
     };
   }, [completedSessions, setsBySessionMap, exerciseMap, bodyWeight]);
 
-  // 出勤热力图数据 (18 周)
   const heatmapData = useMemo(() => {
     const today = new Date();
     const startSunday = new Date(today);
@@ -502,7 +472,6 @@ export function ProfilePage() {
     return { days, counts };
   }, [completedSessions]);
 
-  // 动作筛选（用于 1RM 走势图，排除有氧和纯静态时长保持动作）
   const strengthExercisesWithData = useMemo(() => {
     if (exercises.length === 0 || sets.length === 0) return [];
     const completedSessionIds = new Set(completedSessions.map(s => s.id));
@@ -533,7 +502,6 @@ export function ProfilePage() {
     : defaultExerciseId;
   const selectedExObj = exerciseMap.get(activeExerciseId);
 
-  // 1RM 趋势折线图数据（按时间升序，严格使用当次历史体重）
   const oneRepMaxData = useMemo(() => {
     if (!activeExerciseId || completedSessions.length === 0) return [];
     const exercise = exerciseMap.get(activeExerciseId);
@@ -563,7 +531,6 @@ export function ProfilePage() {
     }));
   }, [activeExerciseId, completedSessions, exerciseMap, setsBySessionMap, bodyWeight]);
 
-  // 最近 7 次训练容量柱状图数据（严格使用各场训练保存的当次体重）
   const volumeChartData = useMemo(() => {
     const recent = completedSessions.slice(0, 7).reverse();
     return recent.map(session => {
@@ -583,7 +550,6 @@ export function ProfilePage() {
     });
   }, [completedSessions, setsBySessionMap, exerciseMap, bodyWeight]);
 
-  // 体重走势折线图数据
   const weightTrendData = useMemo(() => {
     const sorted = bodyMetricsList
       .toSorted((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
@@ -600,37 +566,32 @@ export function ProfilePage() {
   const visibleSessions = sessions.slice(0, visibleHistoryCount);
 
   return (
-    <div style={{ padding: '20px' }}>
-      {/* 顶部标题与快捷工具 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '8px' }}>
-        <h2 style={{ margin: 0, fontSize: '20px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Activity size={22} color="var(--primary-color)" /> 数据统计
-        </h2>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
+    <div className="page">
+      {/* 顶部标题与工具栏 */}
+      <header className="page-header">
+        <h1 className="page-title">
+          <Activity size={22} color="var(--primary-color)" />
+          <span>数据统计</span>
+        </h1>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button
             type="button"
             aria-label="AI 配置"
             title="配置 Gemini API Key 与身体档案"
             onClick={() => setAiSettingsOpen(true)}
-            style={{
-              ...iconButtonStyle,
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderColor: hasApiKey ? 'rgba(16, 185, 129, 0.5)' : 'var(--border-color)'
-            }}
+            className="icon-btn"
+            style={{ borderColor: hasApiKey ? 'var(--success-border)' : 'var(--ai-border)' }}
           >
-            <Sparkles size={17} color={hasApiKey ? 'var(--success-color)' : 'var(--primary-color)'} />
+            <Sparkles size={17} color={hasApiKey ? 'var(--success-color)' : 'var(--ai-accent)'} />
             <span
               style={{
                 position: 'absolute',
-                top: '4px',
-                right: '4px',
+                top: '5px',
+                right: '5px',
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                backgroundColor: hasApiKey ? 'var(--success-color)' : '#f59e0b'
+                backgroundColor: hasApiKey ? 'var(--success-color)' : 'var(--amber-color)'
               }}
             />
           </button>
@@ -639,7 +600,7 @@ export function ProfilePage() {
             aria-label="切换明暗主题"
             title="切换明暗主题"
             onClick={handleToggleTheme}
-            style={iconButtonStyle}
+            className="icon-btn"
           >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
@@ -650,86 +611,105 @@ export function ProfilePage() {
             onClick={() => {
               void downloadBackup().then(() => toast('备份已导出'));
             }}
-            style={iconButtonStyle}
+            className="icon-btn"
           >
             <Download size={17} />
           </button>
           <label
             aria-label="导入数据"
             title="导入数据"
-            style={{ ...iconButtonStyle, display: 'flex', alignItems: 'center', cursor: 'pointer' }}
+            className="icon-btn"
           >
             <Upload size={17} />
             <input type="file" accept="application/json" hidden onChange={handleRestore} />
           </label>
         </div>
-      </div>
+      </header>
 
-      {/* 核心概览看板 */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          borderRadius: '16px',
-          padding: '16px',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px'
-        }}
-      >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-          <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>累计训练</div>
-            <div style={{ fontSize: '22px', fontWeight: 'bold', color: 'var(--primary-color)' }}>
-              {coreStats.totalCount} <span style={{ fontSize: '12px' }}>次</span>
-            </div>
+      {/* 2x2 Bento 核心战绩看板 */}
+      <section className="bento-grid" aria-label="核心训练统计">
+        <div className="bento-stat">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>累计训练</span>
+            <span className="badge badge-primary" style={{ padding: '4px', borderRadius: '8px' }}>
+              <Dumbbell size={13} />
+            </span>
           </div>
-          <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>累计总容量</div>
-            <div style={{ fontSize: '22px', fontWeight: 'bold', color: 'var(--success-color)' }}>
-              {coreStats.totalVolumeKg >= 10000
-                ? `${(coreStats.totalVolumeKg / 1000).toFixed(1)} 吨`
-                : `${coreStats.totalVolumeKg.toLocaleString()} kg`}
-            </div>
-          </div>
-          <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>总训练用时</div>
-            <div style={{ fontSize: '22px', fontWeight: 'bold' }}>
-              {coreStats.totalHours} <span style={{ fontSize: '12px' }}>小时</span>
-            </div>
-          </div>
-          <div style={{ backgroundColor: 'var(--bg-color)', padding: '12px', borderRadius: '10px' }}>
-            <div style={{ fontSize: '11px', opacity: 0.65, marginBottom: '2px' }}>当前体重</div>
-            <div style={{ fontSize: '22px', fontWeight: 'bold' }}>
-              {coreStats.bodyWeight} <span style={{ fontSize: '12px' }}>kg</span>
-            </div>
+          <div className="bento-stat-value" style={{ color: 'var(--primary-color)' }}>
+            {coreStats.totalCount}
+            <span className="bento-stat-unit">次</span>
           </div>
         </div>
-      </div>
 
-      {/* 训练出勤墙 */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          padding: '16px',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px'
-        }}
-      >
+        <div className="bento-stat">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>累计总容量</span>
+            <span className="badge badge-success" style={{ padding: '4px', borderRadius: '8px' }}>
+              <Zap size={13} />
+            </span>
+          </div>
+          <div className="bento-stat-value" style={{ color: 'var(--success-color)' }}>
+            {coreStats.totalVolumeKg >= 10000 ? (
+              <>
+                {(coreStats.totalVolumeKg / 1000).toFixed(1)}
+                <span className="bento-stat-unit">吨</span>
+              </>
+            ) : (
+              <>
+                {coreStats.totalVolumeKg.toLocaleString()}
+                <span className="bento-stat-unit">kg</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="bento-stat">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>总训练用时</span>
+            <span className="badge badge-amber" style={{ padding: '4px', borderRadius: '8px' }}>
+              <Clock size={13} />
+            </span>
+          </div>
+          <div className="bento-stat-value">
+            {coreStats.totalHours}
+            <span className="bento-stat-unit">小时</span>
+          </div>
+        </div>
+
+        <div className="bento-stat">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>当前体重</span>
+            <span className="badge badge-ai" style={{ padding: '4px', borderRadius: '8px' }}>
+              <Scale size={13} />
+            </span>
+          </div>
+          <div className="bento-stat-value">
+            {coreStats.bodyWeight}
+            <span className="bento-stat-unit">kg</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 训练出勤打卡墙 */}
+      <section className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Flame size={18} color="#f97316" /> 训练出勤打卡 (近 18 周)
-          </h3>
-          <span style={{ fontSize: '11px', opacity: 0.6 }}>累计出勤: {Object.keys(heatmapData.counts).length} 天</span>
+          <h2 style={{ margin: 0, fontSize: '0.9375rem', fontWeight: 750, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Flame size={17} color="var(--amber-color)" /> 训练出勤墙 (近 18 周)
+          </h2>
+          <span className="num" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            出勤 {Object.keys(heatmapData.counts).length} 天
+          </span>
         </div>
+
         <div style={{ display: 'flex', alignItems: 'center', overflowX: 'auto', paddingBottom: '4px' }}>
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              height: '88px',
-              fontSize: '10px',
-              opacity: 0.6,
+              height: '92px',
+              fontSize: '0.625rem',
+              color: 'var(--text-muted)',
               marginRight: '8px',
               textAlign: 'right',
               flexShrink: 0
@@ -746,7 +726,7 @@ export function ProfilePage() {
               gridTemplateRows: 'repeat(7, 10px)',
               gridAutoFlow: 'column',
               gridAutoColumns: '10px',
-              gap: '3px'
+              gap: '3.5px'
             }}
           >
             {heatmapData.days.map((day, idx) => {
@@ -754,8 +734,8 @@ export function ProfilePage() {
               const cnt = heatmapData.counts[dateStr] || 0;
               const isFuture = day.getTime() > new Date().setHours(23, 59, 59, 999);
 
-              let bgColor = 'var(--bg-color)';
-              if (cnt === 1) bgColor = 'rgba(37, 99, 235, 0.45)';
+              let bgColor = 'var(--surface-subtle)';
+              if (cnt === 1) bgColor = 'color-mix(in oklab, var(--primary-color) 50%, var(--surface-subtle))';
               else if (cnt >= 2) bgColor = 'var(--primary-color)';
 
               const readableDate = `${day.getMonth() + 1}月${day.getDate()}日`;
@@ -766,7 +746,7 @@ export function ProfilePage() {
                   style={{
                     width: '10px',
                     height: '10px',
-                    borderRadius: '2px',
+                    borderRadius: '3px',
                     backgroundColor: isFuture ? 'transparent' : bgColor
                   }}
                 />
@@ -774,178 +754,122 @@ export function ProfilePage() {
             })}
           </div>
         </div>
-      </div>
 
-      {/* 力量进阶与容量趋势（轻量自绘 SVG 图表） */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          padding: '16px',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px'
-        }}
-      >
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', backgroundColor: 'var(--bg-color)', padding: '4px', borderRadius: '10px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '5px', marginTop: '8px', fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
+          <span>少</span>
+          <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'var(--surface-subtle)' }} />
+          <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'color-mix(in oklab, var(--primary-color) 50%, var(--surface-subtle))' }} />
+          <span style={{ width: '9px', height: '9px', borderRadius: '2px', background: 'var(--primary-color)' }} />
+          <span>多</span>
+        </div>
+      </section>
+
+      {/* 力量进阶与容量趋势图 */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="segmented">
           <button
             type="button"
+            aria-pressed={chartType === '1rm'}
             onClick={() => setChartType('1rm')}
-            style={{
-              flex: 1,
-              padding: '8px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: chartType === '1rm' ? 'var(--primary-color)' : 'transparent',
-              color: chartType === '1rm' ? '#fff' : 'var(--text-color)',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: '6px'
-            }}
+            className="segmented-btn"
+            style={{ fontSize: '0.8125rem' }}
           >
             <TrendingUp size={15} /> 力量估算 (1RM)
           </button>
           <button
             type="button"
+            aria-pressed={chartType === 'volume'}
             onClick={() => setChartType('volume')}
-            style={{
-              flex: 1,
-              padding: '8px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: chartType === 'volume' ? 'var(--primary-color)' : 'transparent',
-              color: chartType === 'volume' ? '#fff' : 'var(--text-color)',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: '6px'
-            }}
+            className="segmented-btn"
+            style={{ fontSize: '0.8125rem' }}
           >
             <Zap size={15} /> 训练容量 (Volume)
           </button>
         </div>
 
         {chartType === '1rm' && strengthExercisesWithData.length > 0 && (
-          <div style={{ marginBottom: '12px' }}>
-            <select
-              value={activeExerciseId}
-              onChange={e => setSelectedExerciseId(Number(e.target.value))}
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                fontSize: '14px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-color)',
-                color: 'var(--text-color)',
-                outline: 'none'
-              }}
-            >
-              {strengthExercisesWithData.map(ex => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label="选择动作查看1RM趋势"
+            value={activeExerciseId}
+            onChange={e => setSelectedExerciseId(Number(e.target.value))}
+            className="field"
+            style={{ fontWeight: 650 }}
+          >
+            {strengthExercisesWithData.map(ex => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name}
+              </option>
+            ))}
+          </select>
         )}
 
         {chartType === '1rm' ? (
           oneRepMaxData.length > 0 ? (
             <SvgLineChart data={oneRepMaxData} height={185} color="var(--primary-color)" unit="kg" seriesName="1RM" />
           ) : (
-            <p style={{ opacity: 0.6, textAlign: 'center', fontSize: '13px', margin: '30px 0' }}>
+            <p style={{ color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.8125rem', margin: '26px 0' }}>
               {selectedExObj ? `暂无 ${selectedExObj.name} 的正式组数据，完成训练后自动生成曲线` : '暂无力量正式组数据'}
             </p>
           )
         ) : volumeChartData.length > 0 ? (
           <SvgBarChart data={volumeChartData} height={185} color="var(--primary-color)" unit="kg" seriesName="容量" />
         ) : (
-          <p style={{ opacity: 0.6, textAlign: 'center', fontSize: '13px', margin: '30px 0' }}>
+          <p style={{ color: 'var(--text-muted)', textAlign: 'center', fontSize: '0.8125rem', margin: '26px 0' }}>
             完成训练后自动展示最近 7 次容量变化。
           </p>
         )}
-      </div>
+      </section>
 
-      {/* 极简体重记录与趋势 */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          padding: '16px',
-          borderRadius: '16px',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Scale size={18} color="var(--primary-color)" /> 体重记录
-          </h3>
-          <span style={{ fontSize: '12px', opacity: 0.7 }}>
-            当前: <strong>{bodyWeight} kg</strong>
+      {/* 体重追踪卡片 */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0, fontSize: '0.9375rem', fontWeight: 750, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Scale size={17} color="var(--success-color)" /> 体重趋势
+          </h2>
+          <span className="num" style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+            当前 <strong style={{ color: 'var(--text-color)' }}>{bodyWeight} kg</strong>
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', marginBottom: weightTrendData.length > 1 ? '12px' : 0 }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
           <input
             type="number"
+            aria-label="输入今日体重"
             inputMode="decimal"
             step="0.1"
             placeholder="输入今日体重 (kg)"
             value={inputWeight}
             onChange={e => setInputWeight(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '10px 12px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-color)',
-              color: 'var(--text-color)',
-              fontSize: '14px',
-              outline: 'none'
-            }}
+            className="field num"
+            style={{ flex: 1, fontWeight: 650 }}
           />
-          <button
-            type="button"
-            onClick={handleSaveWeight}
-            style={{
-              padding: '10px 18px',
-              backgroundColor: 'var(--primary-color)',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '8px',
-              fontWeight: 'bold',
-              fontSize: '13px',
-              cursor: 'pointer'
-            }}
-          >
-            保存打卡
+          <button type="button" onClick={handleSaveWeight} className="btn btn-primary" style={{ whiteSpace: 'nowrap' }}>
+            记录体重
           </button>
         </div>
 
         {weightTrendData.length > 1 && (
-          <SvgLineChart data={weightTrendData} height={140} color="#10b981" unit="kg" seriesName="体重" />
+          <SvgLineChart data={weightTrendData} height={145} color="var(--success-color)" unit="kg" seriesName="体重" />
         )}
-      </div>
+      </section>
 
-      {/* 训练历史流水（分页按需渲染） */}
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <h3 style={{ margin: 0, fontSize: '16px' }}>训练历史</h3>
+      {/* 训练历史流水 */}
+      <section>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h2 className="section-label" style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-color)' }}>
+            训练历史
+          </h2>
           {sessions.length > 0 && (
-            <span style={{ fontSize: '12px', opacity: 0.6 }}>共 {sessions.length} 条记录</span>
+            <span className="num" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              共 {sessions.length} 条记录
+            </span>
           )}
         </div>
+
         {sessions.length === 0 ? (
-          <p style={{ opacity: 0.6, textAlign: 'center', marginTop: '30px', fontSize: '14px' }}>
-            暂无训练记录，快去流汗吧！
-          </p>
+          <div className="card" style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+            暂无训练记录，开启第一场训练吧
+          </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {visibleSessions.map(session => (
@@ -964,24 +888,15 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={() => setVisibleHistoryCount(prev => prev + 15)}
-                style={{
-                  width: '100%',
-                  padding: '12px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--surface-color)',
-                  color: 'var(--primary-color)',
-                  fontSize: '13px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer'
-                }}
+                className="btn btn-secondary"
+                style={{ width: '100%' }}
               >
                 加载更多历史记录 (剩余 {sessions.length - visibleHistoryCount} 条)
               </button>
             )}
           </div>
         )}
-      </div>
+      </section>
 
       <AiSettingsModal
         isOpen={aiSettingsOpen}
@@ -993,12 +908,3 @@ export function ProfilePage() {
     </div>
   );
 }
-
-const iconButtonStyle: React.CSSProperties = {
-  border: '1px solid var(--border-color)',
-  borderRadius: '7px',
-  padding: '7px',
-  background: 'var(--surface-color)',
-  color: 'var(--text-color)',
-  cursor: 'pointer'
-};

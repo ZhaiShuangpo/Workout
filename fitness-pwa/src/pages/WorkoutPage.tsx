@@ -46,8 +46,16 @@ import {
   Square,
   Edit3,
   Info,
-  X
+  X,
+  Target,
+  Flame,
+  Pin,
+  Calculator,
+  CheckCircle2,
+  ArrowLeftRight
 } from 'lucide-react';
+
+const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 async function fetchLatestCompletedExerciseSets(exerciseId: number, excludeSessionId?: number): Promise<WorkoutSet[]> {
   if (!exerciseId) return [];
@@ -80,11 +88,12 @@ export function WorkoutPage() {
   const [duration, setDuration] = useLocalStorageNumber('workout_duration', 20);
   const [distance, setDistance] = useLocalStorageNumber('workout_distance', 3.0);
   const [holdSeconds, setHoldSeconds] = useLocalStorageNumber('workout_holdSeconds', 60);
-  const [rpe, setRpe] = useState<number>(8); // 固定默认为 8，不静默继承上次极端值
+  const [rpe, setRpe] = useState<number>(8);
   const [selectedRestTime, setSelectedRestTime] = useLocalStorageNumber('workout_selectedRestTime', 90);
 
   // 组间休息倒计时状态
   const [restEndTime, setRestEndTime] = useLocalStorageNullableNumber('workout_restEndTime');
+  const [restTotalSeconds, setRestTotalSeconds] = useLocalStorageNumber('workout_restTotalSeconds', 90);
   const [restTimeLeft, setRestTimeLeft] = useState<number>(0);
   const [showAllExercises, setShowAllExercises] = useState(false);
 
@@ -133,7 +142,6 @@ export function WorkoutPage() {
     return latest && !latest.endTime ? latest : null;
   });
 
-  // 训练进行中保持屏幕常亮，防止组间休息锁屏需湿手解锁
   useWakeLock(Boolean(activeSession));
 
   const currentSets = useLiveQuery(
@@ -145,7 +153,6 @@ export function WorkoutPage() {
   const templates = useMemo(() => templatesQuery || [], [templatesQuery]);
   const profile = useLiveQuery(() => db.userProfiles.get('current'));
 
-  // 获取当前动作在上一次已完成训练中的表现
   const lastExerciseSets = useLiveQuery(async () => {
     if (!selectedExId) return null;
     const targetSets = await fetchLatestCompletedExerciseSets(selectedExId, activeSession?.id);
@@ -167,7 +174,7 @@ export function WorkoutPage() {
         if ('Notification' in window && Notification.permission === 'granted') {
           navigator.serviceWorker?.ready
             .then(reg =>
-              reg.showNotification('休息结束 ⏰', {
+              reg.showNotification('休息结束', {
                 body: '组间休息已完成，准备好开始下一组！',
                 icon: '/favicon.svg',
                 tag: 'rest-timer'
@@ -195,7 +202,6 @@ export function WorkoutPage() {
 
   const sessionTemplate = templates.find(t => t.id === activeSession?.templateId);
 
-  // 智能回填指定动作的历史正式组重量/次数或计划默认值（RPE 始终归 8）
   const hydrateInputsForExercise = useCallback(
     async (
       id: number,
@@ -213,7 +219,6 @@ export function WorkoutPage() {
       setRpe(8);
       setEditingSetId(null);
 
-      // 若本场训练已做过该动作，优先延续本场刚做的正式组参数；否则读取上次已完成训练的首个正式组参数
       const todayExSets = sessionSets
         .filter(s => s.exerciseId === id)
         .sort((a, b) => (a.setNumber || 0) - (b.setNumber || 0) || (a.id || 0) - (b.id || 0));
@@ -259,7 +264,6 @@ export function WorkoutPage() {
         return;
       }
 
-      // 常规器械/杠铃/哑铃负重动作：自动带出上次正式组重量与次数，避免残留上一动作的大重量
       if (sourceSet) {
         setWeight(sourceSet.weight);
         setReps(sourceSet.reps || plan?.minReps || 8);
@@ -292,7 +296,6 @@ export function WorkoutPage() {
     }
   };
 
-  // 根据当前会话的模板过滤动作列表（保留原有计划动作 / 同类替换双模式）
   const plannedIds = sessionTemplate?.exercises
     ? sessionTemplate.exercises.toSorted((a, b) => a.order - b.order).map(item => item.exerciseId)
     : sessionTemplate?.exerciseIds;
@@ -320,20 +323,21 @@ export function WorkoutPage() {
   const isCardio = isCardioExercise(currentEx);
   const isTimedHold = isTimedHoldExercise(currentEx);
   const currentPlan = sessionTemplate?.exercises?.find(item => item.exerciseId === selectedExId);
+  const isCurrentMet = currentPlan ? exerciseMeetsPlan(currentSets || [], currentPlan, currentEx) : false;
 
   const currentPlanText = currentPlan
     ? (() => {
         if (isCardio) {
           const distStr =
             (currentPlan.targetDistanceMeters || 0) > 0
-              ? `${((currentPlan.targetDistanceMeters || 0) / 1000).toFixed(1)} km / `
+              ? `${((currentPlan.targetDistanceMeters || 0) / 1000).toFixed(1)} km · `
               : '';
           return `目标 ${distStr}${Math.round((currentPlan.targetDurationSeconds || 0) / 60)} 分钟`;
         }
         if (isTimedHold) {
           return `目标 ${currentPlan.targetSets} 组 × ${currentPlan.targetDurationSeconds || 60} 秒`;
         }
-        return `目标 ${currentPlan.targetSets} 组 × ${currentPlan.minReps}-${currentPlan.maxReps} 次 @ RPE ${currentPlan.targetRpe || 8}`;
+        return `目标 ${currentPlan.targetSets} 组 × ${currentPlan.minReps}-${currentPlan.maxReps} 次 · RPE ${currentPlan.targetRpe || 8}`;
       })()
     : '';
 
@@ -346,7 +350,6 @@ export function WorkoutPage() {
     if (!activeSession?.id) return;
     const sets = currentSets || [];
 
-    // 若无做组记录，提供直接放弃机制，不留空白脏数据
     if (sets.length === 0) {
       const res = await confirmDialog({
         title: '放弃空白训练',
@@ -367,7 +370,6 @@ export function WorkoutPage() {
     const startMs = new Date(activeSession.startTime).getTime();
     const rawMins = Math.max(1, Math.round((now.getTime() - startMs) / 60000));
 
-    // 检测是否忘记及时点结束（距最后一组打卡超过 90 分钟，或总挂机超 180 分钟）
     const lastSetTime = Math.max(0, ...sets.map(s => s.createdAt || 0));
     const isIdleTooLong =
       (lastSetTime > 0 && now.getTime() - lastSetTime > 90 * 60 * 1000) ||
@@ -414,7 +416,6 @@ export function WorkoutPage() {
       return sum + (ex?.type === 'cardio' ? 0 : setVolume(s, ex, sessionBodyWeight));
     }, 0);
 
-    // 计算是否突破 1RM（严格对比已完成历史会话，并使用各历史会话当时的体重基准）
     const allSessions = await db.workoutSessions.toArray();
     const completedPastSessionMap = new Map<number, WorkoutSession>();
     for (const s of allSessions) {
@@ -483,7 +484,6 @@ export function WorkoutPage() {
     setRestTimeLeft(0);
   };
 
-  // 一键完成本组并自动开启休息倒计时
   const handleFinishSet = async (isWarmup = false) => {
     if (!activeSession?.id) return;
     if (!currentEx) {
@@ -527,14 +527,13 @@ export function WorkoutPage() {
       createdAt: Date.now()
     });
 
-    // 记录保存后 RPE 恢复为默认 8，避免无意带到后续组
     setRpe(8);
 
-    // 自动开启休息倒计时
     if (!isCardio && selectedRestTime > 0) {
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(console.error);
       }
+      setRestTotalSeconds(selectedRestTime);
       setRestEndTime(Date.now() + selectedRestTime * 1000);
       setRestTimeLeft(selectedRestTime);
     }
@@ -548,8 +547,10 @@ export function WorkoutPage() {
   const handleAdjustRest = (secondsDelta: number) => {
     if (!restEndTime) return;
     const nextEnd = restEndTime + secondsDelta * 1000;
+    const nextLeft = Math.max(0, Math.round((nextEnd - Date.now()) / 1000));
+    setRestTotalSeconds(Math.max(restTotalSeconds, nextLeft));
     setRestEndTime(nextEnd);
-    setRestTimeLeft(Math.max(0, Math.round((nextEnd - Date.now()) / 1000)));
+    setRestTimeLeft(nextLeft);
   };
 
   const formatTime = (seconds: number) => {
@@ -558,11 +559,10 @@ export function WorkoutPage() {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  // 动作专属器械备忘快速编辑（非阻塞弹窗）
   const handleEditNote = async () => {
     if (!currentEx?.id) return;
     const next = await promptDialog({
-      title: `📌 ${currentEx.name} - 器械备忘`,
+      title: `${currentEx.name} · 器械备忘`,
       placeholder: '例如：座椅高4档，靠背孔位2',
       defaultValue: currentEx.note || ''
     });
@@ -572,14 +572,12 @@ export function WorkoutPage() {
     }
   };
 
-  // 切换动作时的统一处理逻辑：自动校准并加载该动作的历史正式组重量/参数
   const handleSelectExercise = (id: number) => {
     setSelectedExId(id);
     const plan = sessionTemplate?.exercises?.find(item => item.exerciseId === id);
     void hydrateInputsForExercise(id, allExercises, plan, currentSets || [], activeSession?.id);
   };
 
-  // 自动选中当前会话第一个有效动作（及处理从计划页一键开练的初始化）
   useEffect(() => {
     if (!activeSession?.id || sessionExercises.length === 0) return;
     const needsHydrateFromPlans = localStorage.getItem('workout_needsHydrateSession') === '1';
@@ -597,7 +595,6 @@ export function WorkoutPage() {
     }
   }, [activeSession?.id, allExercises, currentSets, hydrateInputsForExercise, selectedExId, sessionExercises, sessionTemplate, setSelectedExId]);
 
-  // 当前动作用来对比的上次数据（严格按正式组对标正式组，排除热身干扰）
   const currentExSets = useMemo(
     () =>
       (currentSets?.filter(s => s.exerciseId === selectedExId) || []).toSorted(
@@ -636,7 +633,6 @@ export function WorkoutPage() {
     toast('已套用上次数据', 'info');
   };
 
-  // 已完成组的行内快速修改与热身/正式一键切换
   const startEditSet = (set: WorkoutSet) => {
     setEditingSetId(set.id!);
     setEditWeight(set.weight || 0);
@@ -725,17 +721,19 @@ export function WorkoutPage() {
     let workingIdx = 0;
 
     return (
-      <div style={{ marginTop: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-          <h4 style={{ margin: 0, opacity: 0.85, fontSize: '14px' }}>
-            本动作已完成 ({currentWorkingSets.length} 正式
+      <section>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px', gap: '8px' }}>
+          <h2 className="section-label" style={{ margin: 0 }}>
+            已完成记录 · {currentWorkingSets.length} 正式
             {currentExSets.length > currentWorkingSets.length
-              ? ` · ${currentExSets.length - currentWorkingSets.length} 热身`
+              ? ` / ${currentExSets.length - currentWorkingSets.length} 热身`
               : ''}
-            )
-          </h4>
-          {!isCardio && <span style={{ fontSize: '11px', opacity: 0.55 }}>点击标签切换热身/正式，点铅笔微调</span>}
+          </h2>
+          {!isCardio && (
+            <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>点标签切热身 · 点数值微调</span>
+          )}
         </div>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {currentExSets.map((set, idx) => {
             const isWarmup = set.setKind === 'warmup';
@@ -747,21 +745,18 @@ export function WorkoutPage() {
               return (
                 <div
                   key={set.id}
+                  className="card"
                   style={{
+                    padding: '10px 12px',
+                    borderRadius: '14px',
+                    borderColor: 'var(--primary-color)',
                     display: 'flex',
                     flexWrap: 'wrap',
                     alignItems: 'center',
-                    gap: '6px',
-                    padding: '10px 12px',
-                    backgroundColor: 'var(--surface-color)',
-                    borderRadius: '8px',
-                    border: '1px solid var(--primary-color)',
-                    fontSize: '13px'
+                    gap: '6px'
                   }}
                 >
-                  <span style={{ fontWeight: 'bold', fontSize: '12px', color: 'var(--primary-color)', marginRight: '2px' }}>
-                    {setLabel}
-                  </span>
+                  <span className="badge badge-primary">{setLabel}</span>
                   {isCardio ? (
                     <>
                       <SmartNumberInput
@@ -772,7 +767,7 @@ export function WorkoutPage() {
                         onChange={setEditDurationMin}
                         style={inlineEditInputStyle}
                       />
-                      <span style={{ fontSize: '11px', opacity: 0.7 }}>分</span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>分</span>
                       <SmartNumberInput
                         ariaLabel="修改距离(km)"
                         min={0}
@@ -781,7 +776,7 @@ export function WorkoutPage() {
                         onChange={setEditSecondMetric}
                         style={inlineEditInputStyle}
                       />
-                      <span style={{ fontSize: '11px', opacity: 0.7 }}>km</span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>km</span>
                     </>
                   ) : (
                     <>
@@ -793,7 +788,7 @@ export function WorkoutPage() {
                         onChange={setEditWeight}
                         style={inlineEditInputStyle}
                       />
-                      <span style={{ fontSize: '11px', opacity: 0.7 }}>kg ×</span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>kg ×</span>
                       <SmartNumberInput
                         ariaLabel={isTimedHold ? '修改秒数' : '修改次数'}
                         min={1}
@@ -802,19 +797,13 @@ export function WorkoutPage() {
                         onChange={setEditSecondMetric}
                         style={inlineEditInputStyle}
                       />
-                      <span style={{ fontSize: '11px', opacity: 0.7 }}>{isTimedHold ? '秒' : '次'}</span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{isTimedHold ? '秒' : '次'}</span>
                       <select
                         aria-label="修改RPE"
                         value={editRpe}
                         onChange={e => setEditRpe(Number(e.target.value))}
-                        style={{
-                          padding: '4px 6px',
-                          borderRadius: '6px',
-                          fontSize: '12px',
-                          border: '1px solid var(--border-color)',
-                          backgroundColor: 'var(--bg-color)',
-                          color: 'var(--text-color)'
-                        }}
+                        className="field"
+                        style={{ width: 'auto', minBlockSize: '32px', padding: '4px 8px', fontSize: '0.75rem' }}
                       >
                         {[6, 7, 8, 9, 10].map(v => (
                           <option key={v} value={v}>
@@ -824,21 +813,13 @@ export function WorkoutPage() {
                       </select>
                     </>
                   )}
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
+                  <div style={{ marginInlineStart: 'auto', display: 'flex', gap: '6px' }}>
                     <button
                       type="button"
                       aria-label="保存修改"
                       onClick={() => handleSaveEditedSet(set)}
-                      style={{
-                        border: 'none',
-                        borderRadius: '6px',
-                        padding: '5px 8px',
-                        backgroundColor: 'var(--success-color)',
-                        color: '#fff',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center'
-                      }}
+                      className="btn btn-success"
+                      style={{ minBlockSize: '32px', padding: '4px 10px', borderRadius: '9px' }}
                     >
                       <Check size={15} />
                     </button>
@@ -846,16 +827,8 @@ export function WorkoutPage() {
                       type="button"
                       aria-label="取消修改"
                       onClick={() => setEditingSetId(null)}
-                      style={{
-                        border: '1px solid var(--border-color)',
-                        borderRadius: '6px',
-                        padding: '5px 8px',
-                        backgroundColor: 'var(--bg-color)',
-                        color: 'var(--text-color)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center'
-                      }}
+                      className="btn btn-secondary"
+                      style={{ minBlockSize: '32px', padding: '4px 10px', borderRadius: '9px' }}
                     >
                       <X size={15} />
                     </button>
@@ -867,35 +840,31 @@ export function WorkoutPage() {
             return (
               <div
                 key={set.id}
+                className="card"
                 style={{
+                  padding: '10px 12px',
+                  borderRadius: '14px',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  padding: '10px 12px',
-                  backgroundColor: 'var(--surface-color)',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  fontSize: '14px',
-                  gap: '6px'
+                  gap: '8px'
                 }}
               >
                 {isCardio ? (
-                  <span style={{ opacity: 0.65, fontSize: '12px', minWidth: '42px' }}>{setLabel}</span>
+                  <span className="badge" style={{ background: 'var(--surface-subtle)', color: 'var(--text-secondary)' }}>
+                    {setLabel}
+                  </span>
                 ) : (
                   <button
                     type="button"
                     title="点击切换热身/正式"
                     onClick={() => handleToggleSetKind(set)}
+                    className={`badge ${isWarmup ? '' : 'badge-primary'}`}
                     style={{
-                      padding: '2px 7px',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                      fontWeight: 'bold',
                       cursor: 'pointer',
-                      border: `1px solid ${isWarmup ? 'var(--border-color)' : 'rgba(37, 99, 235, 0.35)'}`,
-                      backgroundColor: isWarmup ? 'var(--bg-color)' : 'rgba(37, 99, 235, 0.1)',
-                      color: isWarmup ? 'var(--text-color)' : 'var(--primary-color)',
-                      opacity: isWarmup ? 0.75 : 1,
+                      backgroundColor: isWarmup ? 'var(--surface-subtle)' : undefined,
+                      color: isWarmup ? 'var(--text-secondary)' : undefined,
+                      border: isWarmup ? '1px solid var(--border-color)' : undefined,
                       whiteSpace: 'nowrap'
                     }}
                   >
@@ -903,32 +872,39 @@ export function WorkoutPage() {
                   </button>
                 )}
 
-                <span
+                <button
+                  type="button"
                   onClick={() => startEditSet(set)}
-                  style={{ flex: 1, fontWeight: 'bold', textAlign: 'center', cursor: 'pointer' }}
+                  className="num"
+                  style={{
+                    flex: 1,
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-color)',
+                    fontWeight: 700,
+                    fontSize: '0.9375rem',
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    padding: '2px 4px'
+                  }}
                   title="点击微调该组数据"
                 >
                   {formatRecordedSet(set, currentEx)}
-                </span>
+                </button>
 
                 {!isCardio && set.rpe && (
-                  <span style={{ opacity: 0.65, fontSize: '12px', whiteSpace: 'nowrap' }}>RPE {set.rpe}</span>
+                  <span className="num" style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    RPE {set.rpe}
+                  </span>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
                   <button
                     type="button"
                     aria-label="编辑该组"
                     onClick={() => startEditSet(set)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--primary-color)',
-                      opacity: 0.85,
-                      cursor: 'pointer',
-                      padding: '2px',
-                      display: 'flex'
-                    }}
+                    className="icon-btn-sm"
+                    style={{ color: 'var(--primary-color)' }}
                   >
                     <Edit3 size={15} />
                   </button>
@@ -936,14 +912,8 @@ export function WorkoutPage() {
                     type="button"
                     aria-label="删除该组"
                     onClick={() => handleDeleteSet(set.id!)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--danger-color)',
-                      cursor: 'pointer',
-                      padding: '2px',
-                      display: 'flex'
-                    }}
+                    className="icon-btn-sm"
+                    style={{ color: 'var(--danger-color)' }}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -952,133 +922,174 @@ export function WorkoutPage() {
             );
           })}
         </div>
-      </div>
+      </section>
     );
   };
 
   if (activeSession === undefined) {
-    return <div style={{ padding: '20px' }}>加载中...</div>;
+    return (
+      <div className="page" style={{ alignItems: 'center', justifyContent: 'center', minBlockSize: '40dvh', color: 'var(--text-muted)' }}>
+        加载中...
+      </div>
+    );
   }
 
+  /* ==================== 未开练引导状态 ==================== */
   if (activeSession === null) {
-    const currentDay = new Date().getDay();
+    const now = new Date();
+    const currentDay = now.getDay();
+    const todayDateLabel = `${now.getMonth() + 1}月${now.getDate()}日 · ${WEEKDAY_NAMES[currentDay]}`;
     const todayTemplates = templates.filter(t => t.scheduledDays?.includes(currentDay));
     const otherTemplates = templates.filter(t => !t.scheduledDays?.includes(currentDay));
 
     return (
-      <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '20px', marginBottom: '32px' }}>
+      <div className="page" style={{ minBlockSize: 'calc(100dvh - 100px)' }}>
+        {/* 顶部极简运动 Hero */}
+        <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '18px 8px 10px' }}>
+          <span className="badge badge-primary" style={{ marginBottom: '14px' }}>
+            {todayDateLabel}
+          </span>
           <div
             style={{
-              width: '80px',
-              height: '80px',
-              backgroundColor: 'var(--surface-color)',
-              borderRadius: '50%',
+              width: '68px',
+              height: '68px',
+              borderRadius: '22px',
+              background: 'linear-gradient(145deg var(--in-oklab), var(--primary-soft), var(--ai-soft))',
+              border: '1px solid var(--primary-border)',
               display: 'flex',
-              justifyContent: 'center',
               alignItems: 'center',
-              marginBottom: '16px'
+              justifyContent: 'center',
+              marginBottom: '14px',
+              boxShadow: 'var(--shadow-sm)'
             }}
           >
-            <Timer size={40} color="var(--primary-color)" />
+            <Dumbbell size={30} color="var(--primary-color)" strokeWidth={2.2} />
           </div>
-          <h2 style={{ marginTop: 0, marginBottom: '8px' }}>准备好流汗了吗？</h2>
-          <p style={{ color: 'var(--text-color)', opacity: 0.6, textAlign: 'center', margin: 0 }}>
-            选择一个计划模板，或开始自由训练。
+          <h1 className="page-title" style={{ justifyContent: 'center', fontSize: '1.5rem', marginBottom: '6px' }}>
+            准备好开始训练了吗
+          </h1>
+          <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+            按计划高效推进，或随时开启一场自由训练
           </p>
-        </div>
+        </header>
 
+        {/* 今日专属排表计划 */}
         {todayTemplates.length > 0 && (
-          <div style={{ marginBottom: '24px' }}>
-            <h4 style={{ margin: '0 0 12px 0', opacity: 0.8, color: 'var(--primary-color)' }}>🔥 今日专属计划</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <section>
+            <h2 className="section-label" style={{ color: 'var(--primary-color)' }}>
+              <Flame size={14} /> 今日推荐计划
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {todayTemplates.map(tpl => (
                 <button
                   key={tpl.id}
+                  type="button"
                   onClick={() => handleStartWorkout(tpl.id)}
+                  className="card-accent"
                   style={{
                     width: '100%',
-                    padding: '16px',
-                    borderRadius: '12px',
-                    border: '2px solid var(--primary-color)',
-                    backgroundColor: 'var(--surface-color)',
-                    color: 'var(--text-color)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    color: 'var(--text-color)'
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '13px',
+                      backgroundColor: 'var(--primary-color)',
+                      color: '#fff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      boxShadow: '0 6px 14px -3px color-mix(in oklab, var(--primary-color) 45%, transparent)'
+                    }}
+                  >
+                    <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 750, fontSize: '1rem', marginBottom: '3px' }}>{tpl.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                      共 {tpl.exerciseIds.length} 个动作 · 点击立即开练
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 其他计划模板 */}
+        {otherTemplates.length > 0 && (
+          <section>
+            <h2 className="section-label">全部训练计划</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {otherTemplates.map(tpl => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => handleStartWorkout(tpl.id)}
+                  className="card"
+                  style={{
+                    width: '100%',
+                    padding: '14px 16px',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '12px',
                     cursor: 'pointer',
                     textAlign: 'left',
-                    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.1)'
+                    color: 'var(--text-color)'
                   }}
                 >
-                  <Dumbbell size={20} color="var(--primary-color)" />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 'bold', fontSize: '16px', marginBottom: '4px' }}>{tpl.name}</div>
-                    <div style={{ fontSize: '12px', opacity: 0.6 }}>包含 {tpl.exerciseIds.length} 个动作</div>
+                  <div
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '12px',
+                      backgroundColor: 'var(--surface-subtle)',
+                      color: 'var(--primary-color)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    <Dumbbell size={18} />
                   </div>
-                  <Play size={20} color="var(--primary-color)" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.9375rem', marginBottom: '2px' }}>{tpl.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>包含 {tpl.exerciseIds.length} 个动作</div>
+                  </div>
+                  <span
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--primary-soft)',
+                      color: 'var(--primary-color)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <Play size={15} fill="currentColor" style={{ marginLeft: '1px' }} />
+                  </span>
                 </button>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
-        {otherTemplates.length > 0 && (
-          <div style={{ marginBottom: '24px' }}>
-            <h4 style={{ margin: '0 0 12px 0', opacity: 0.8 }}>其他计划模板</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {otherTemplates.map(tpl => (
-                <button
-                  key={tpl.id}
-                  onClick={() => handleStartWorkout(tpl.id)}
-                  style={{
-                    width: '100%',
-                    padding: '16px',
-                    borderRadius: '12px',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--surface-color)',
-                    color: 'var(--text-color)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <Dumbbell size={20} color="var(--primary-color)" />
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 'bold', fontSize: '16px', marginBottom: '4px' }}>{tpl.name}</div>
-                    <div style={{ fontSize: '12px', opacity: 0.6 }}>包含 {tpl.exerciseIds.length} 个动作</div>
-                  </div>
-                  <Play size={20} color="var(--primary-color)" />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <button
-          onClick={() => handleStartWorkout()}
-          style={{
-            width: '100%',
-            padding: '16px',
-            fontSize: '16px',
-            fontWeight: 'bold',
-            color: 'var(--primary-color)',
-            backgroundColor: 'transparent',
-            border: '2px dashed var(--primary-color)',
-            borderRadius: '12px',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-            marginTop: 'auto'
-          }}
-        >
-          <Plus size={20} />
-          开始自由训练
-        </button>
+        <div style={{ marginTop: 'auto', paddingTop: '8px' }}>
+          <button type="button" onClick={() => handleStartWorkout()} className="btn btn-dashed">
+            <Plus size={19} /> 开始自由训练
+          </button>
+        </div>
 
         {summaryData && (
           <WorkoutSummaryModal
@@ -1108,142 +1119,124 @@ export function WorkoutPage() {
     );
   }
 
+  /* ==================== 训练进行中主控制台 ==================== */
   const isPerImplement = currentEx?.weightInputMode === 'per_implement';
   const showPlateCalcBtn = isBarbellExercise(currentEx);
+  const templateTotal = sessionTemplate?.exercises?.length || 0;
+  const progressPct = templateTotal > 0 ? Math.min(100, Math.round((completedForTemplate / templateTotal) * 100)) : 0;
+  const restProgressPct =
+    restTotalSeconds > 0 ? Math.min(100, Math.max(0, Math.round((restTimeLeft / restTotalSeconds) * 100))) : 0;
 
   return (
-    <div style={{ padding: '20px' }}>
-      {/* 顶部状态栏 */}
-      <h2 style={{ marginTop: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span>{sessionTemplate ? sessionTemplate.name : '今日自由训练'}</span>
-        {isResting && (
-          <span
-            style={{
-              fontSize: '15px',
-              color: '#fff',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              backgroundColor: 'var(--primary-color)',
-              padding: '4px 12px',
-              borderRadius: '20px'
-            }}
-          >
-            <Timer size={16} /> 休息中 {formatTime(restTimeLeft)}
-          </span>
-        )}
-      </h2>
-
-      {sessionTemplate?.exercises && (
-        <div style={{ margin: '-6px 0 16px', fontSize: '13px', opacity: 0.75 }}>
-          计划进度：{completedForTemplate}/{sessionTemplate.exercises.length} 个动作达标
+    <div className="page">
+      {/* 顶部会话状态与纤细进度条 */}
+      <header style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="page-header">
+          <h1 className="page-title" style={{ fontSize: '1.25rem' }}>
+            <span>{sessionTemplate ? sessionTemplate.name : '今日自由训练'}</span>
+          </h1>
+          {isResting ? (
+            <span className="badge badge-primary num" style={{ fontSize: '0.8125rem', padding: '5px 11px' }}>
+              <span
+                className="pulse-dot"
+                style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--primary-color)' }}
+              />
+              <Timer size={14} /> {formatTime(restTimeLeft)}
+            </span>
+          ) : (
+            templateTotal > 0 && (
+              <span className="badge badge-success num">
+                {completedForTemplate}/{templateTotal} 达标
+              </span>
+            )
+          )}
         </div>
-      )}
 
-      {/* 动作选择器 */}
-      <div style={{ marginBottom: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+        {templateTotal > 0 && (
+          <div className="slim-progress-track" aria-label={`计划完成进度 ${completedForTemplate}/${templateTotal}`}>
+            <div className="slim-progress-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+        )}
+      </header>
+
+      {/* 动作主控卡（整合选择器、目标、要领、替换、器械备忘） */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <label style={{ fontWeight: 'bold', fontSize: '14px' }}>当前动作</label>
+            <label htmlFor="active-exercise-select" style={{ fontWeight: 700, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+              当前动作
+            </label>
             {currentEx && (
               <button
+                type="button"
                 onClick={() => setShowTechniqueModal(true)}
-                style={{
-                  fontSize: '11px',
-                  padding: '2px 7px',
-                  borderRadius: '12px',
-                  border: '1px solid var(--primary-color)',
-                  background: 'rgba(37, 99, 235, 0.1)',
-                  color: 'var(--primary-color)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '3px'
-                }}
+                className="badge badge-primary"
+                style={{ cursor: 'pointer' }}
               >
-                <Info size={12} /> 动作要领
+                <Info size={12} /> 要领
               </button>
             )}
           </div>
+
           {sessionTemplate && (
             <button
+              type="button"
               onClick={() => setShowAllExercises(v => !v)}
-              style={{
-                fontSize: '12px',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--surface-color)',
-                color: 'var(--text-color)',
-                cursor: 'pointer'
-              }}
+              className="chip"
+              aria-pressed={showAllExercises}
+              style={{ minBlockSize: '28px', padding: '3px 10px' }}
             >
-              {showAllExercises ? '显示计划动作' : '临时替换同类动作'}
+              <ArrowLeftRight size={12} />
+              {showAllExercises ? '切回计划动作' : '替换同类'}
             </button>
           )}
         </div>
 
         <select
+          id="active-exercise-select"
           value={selectedExId}
           onChange={e => handleSelectExercise(Number(e.target.value))}
-          style={{
-            width: '100%',
-            padding: '12px',
-            fontSize: '16px',
-            fontWeight: '500',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-            backgroundColor: 'var(--surface-color)',
-            color: 'var(--text-color)'
-          }}
+          className="field"
+          style={{ fontSize: '1rem', fontWeight: 700, minBlockSize: '46px', padding: '10px 12px' }}
         >
           {sessionExercises.map(ex => {
             const plan = sessionTemplate?.exercises?.find(item => item.exerciseId === ex.id);
             const isMet = plan ? exerciseMeetsPlan(currentSets || [], plan, ex) : false;
             return (
               <option key={ex.id} value={ex.id}>
-                {isMet ? '✅ ' : ''}
+                {isMet ? '✓ ' : ''}
                 {ex.name}
               </option>
             );
           })}
         </select>
 
-        {/* 动作目标与套用上次 */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginTop: '6px',
-            fontSize: '12px',
-            opacity: 0.85
-          }}
-        >
-          <span>
-            {currentPlan ? (
-              <>
-                {currentPlanText}
-                {exerciseMeetsPlan(currentSets || [], currentPlan, currentEx) && (
-                  <span style={{ marginLeft: '6px', color: 'var(--success-color)', fontWeight: 'bold' }}>(已达标 ✅)</span>
-                )}
-              </>
-            ) : (
-              '自由/替换动作'
+        {/* 目标与套用上次 */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            <span>{currentPlan ? currentPlanText : '自由 / 替换动作'}</span>
+            {isCurrentMet && (
+              <span className="badge badge-success" style={{ padding: '2px 7px' }}>
+                <CheckCircle2 size={11} /> 已达标
+              </span>
             )}
-          </span>
+          </div>
+
           {lastExerciseSets?.sets.length ? (
             <button
+              type="button"
               onClick={applyLastPerformance}
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '3px',
+                gap: '4px',
                 border: 'none',
                 background: 'none',
                 color: 'var(--primary-color)',
                 cursor: 'pointer',
-                fontSize: '12px'
+                fontSize: '0.75rem',
+                fontWeight: 650,
+                padding: '2px 4px'
               }}
             >
               <RefreshCw size={12} /> 套用上次
@@ -1251,96 +1244,91 @@ export function WorkoutPage() {
           ) : null}
         </div>
 
-        {/* 动作专属器械备忘/孔位记录 */}
+        {/* 器械孔位备忘 */}
         {currentEx && (
-          <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+          <div>
             {currentEx.note ? (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  color: '#d97706',
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  border: '1px solid rgba(245, 158, 11, 0.25)'
-                }}
+              <button
+                type="button"
+                onClick={handleEditNote}
+                className="badge badge-amber"
+                style={{ cursor: 'pointer', padding: '4px 10px', maxWidth: '100%' }}
+                title="点击修改器械备忘"
               >
-                <span>📌 器械备忘: {currentEx.note}</span>
-                <button
-                  onClick={handleEditNote}
-                  style={{
-                    border: 'none',
-                    background: 'none',
-                    color: '#d97706',
-                    cursor: 'pointer',
-                    padding: '0 2px',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                  title="修改器械备忘"
-                >
-                  <Edit3 size={12} />
-                </button>
-              </div>
+                <Pin size={12} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {currentEx.note}
+                </span>
+                <Edit3 size={11} style={{ flexShrink: 0, opacity: 0.75 }} />
+              </button>
             ) : (
               <button
+                type="button"
                 onClick={handleEditNote}
                 style={{
-                  border: '1px dashed var(--border-color)',
+                  border: '1px dashed var(--border-strong)',
                   background: 'transparent',
-                  color: 'var(--text-color)',
-                  opacity: 0.6,
+                  color: 'var(--text-muted)',
                   cursor: 'pointer',
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  fontSize: '11px',
-                  display: 'flex',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '0.6875rem',
+                  fontWeight: 600,
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px'
                 }}
               >
-                <Plus size={12} /> 添加器械孔位/角度备忘
+                <Plus size={12} /> 添加器械孔位 / 角度备忘
               </button>
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* 上次同正式组历史数据精准对标（不受上次热身组干扰） */}
+      {/* 上次同正式组精准对标条 */}
       {!isCardio && (
         <div
           style={{
-            backgroundColor: 'rgba(59, 130, 246, 0.08)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            borderRadius: '8px',
-            padding: '8px 12px',
-            marginBottom: '14px',
+            background: 'var(--primary-soft)',
+            border: '1px solid var(--primary-border)',
+            borderRadius: '14px',
+            padding: '10px 14px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: '8px',
-            fontSize: '13px'
+            fontSize: '0.8125rem'
           }}
         >
-          <span>
-            <strong>正式第 {nextWorkingNum} 组准备</strong>
+          <span style={{ fontWeight: 750, color: 'var(--text-color)', whiteSpace: 'nowrap' }}>
+            正式第 <span className="num">{nextWorkingNum}</span> 组
           </span>
-          <span style={{ color: 'var(--primary-color)', fontWeight: 'bold', textAlign: 'right' }}>
+          <span
+            className="num"
+            style={{
+              color: 'var(--primary-color)',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              textAlign: 'right'
+            }}
+          >
+            <Target size={14} style={{ flexShrink: 0 }} />
             {lastSameWorkingSet
-              ? `🎯 上次正式第 ${nextWorkingNum} 组: ${formatRecordedSet(lastSameWorkingSet, currentEx)}`
+              ? `上次同组 ${formatRecordedSet(lastSameWorkingSet, currentEx)}`
               : lastWorkingSets.length > 0
-                ? `🎯 挑战正式第 ${nextWorkingNum} 组 (上次${lastWorkingSets.length}组)`
+                ? `突破组 (上次共 ${lastWorkingSets.length} 组)`
                 : lastExerciseSets?.sets.length
-                  ? `🎯 上次记录(热身): ${formatRecordedSet(lastExerciseSets.sets[0], currentEx)}`
-                  : `🎯 首次挑战第 ${nextWorkingNum} 组`}
+                  ? `上次参考 ${formatRecordedSet(lastExerciseSets.sets[0], currentEx)}`
+                  : `首次记录第 ${nextWorkingNum} 组`}
           </span>
         </div>
       )}
 
-      {/* 核心指标录入区 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px', marginBottom: '14px' }}>
+      {/* 核心指标仪表盘录入区 */}
+      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
         {isCardio ? (
           <>
             <MetricControl label="运动时长" value={duration} min={1} step={5} suffix="分钟" onChange={setDuration} />
@@ -1348,253 +1336,180 @@ export function WorkoutPage() {
           </>
         ) : isTimedHold ? (
           <>
-            <MetricControl label="负重" value={weight} min={0} step={2.5} suffix="kg" onChange={setWeight} />
-            <MetricControl label="时长" value={holdSeconds} min={5} step={5} suffix="秒" onChange={setHoldSeconds} />
+            <MetricControl label="额外负重" value={weight} min={0} step={2.5} suffix="kg" onChange={setWeight} />
+            <MetricControl label="保持时长" value={holdSeconds} min={5} step={5} suffix="秒" onChange={setHoldSeconds} />
           </>
         ) : (
           <>
             <MetricControl
-              label={isPerImplement ? '单只重量' : '重量'}
+              label={isPerImplement ? '单只重量' : '训练重量'}
               value={weight}
               min={0}
               step={2.5}
-              suffix={isPerImplement ? 'kg (单侧×2计容量)' : 'kg'}
+              suffix={isPerImplement ? 'kg · 单侧×2' : 'kg'}
               onChange={setWeight}
               extraButton={
                 showPlateCalcBtn ? (
-                  <span
+                  <button
+                    type="button"
                     onClick={() => setShowPlateCalculator(true)}
-                    style={{
-                      color: 'var(--primary-color)',
-                      fontSize: '11px',
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      marginLeft: '4px'
-                    }}
+                    className="badge badge-primary"
+                    style={{ cursor: 'pointer', padding: '2px 7px', fontSize: '0.6875rem' }}
                   >
-                    🧮 算片
-                  </span>
+                    <Calculator size={11} /> 算片
+                  </button>
                 ) : undefined
               }
             />
-            <MetricControl label="次数" value={reps} min={1} step={1} suffix="次" onChange={setReps} />
+            <MetricControl label="完成次数" value={reps} min={1} step={1} suffix="次" onChange={setReps} />
           </>
         )}
-      </div>
+      </section>
 
-      {/* 力量/时长训练辅助项：紧凑的 RPE 下拉选择 + 组间休息预设 */}
+      {/* RPE 强度与组间休息预设栏 */}
       {!isCardio && (
         <div
+          className="card"
           style={{
+            padding: '10px 12px',
+            borderRadius: '14px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            backgroundColor: 'var(--surface-color)',
-            padding: '8px 12px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-color)',
-            marginBottom: '16px',
-            fontSize: '12px'
+            gap: '8px',
+            flexWrap: 'wrap'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ opacity: 0.75 }}>RPE强度:</span>
+            <label htmlFor="rpe-select" style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>
+              RPE
+            </label>
             <select
+              id="rpe-select"
               aria-label="RPE强度"
               value={rpe}
               onChange={e => setRpe(Number(e.target.value))}
-              style={{
-                padding: '4px 8px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-color)',
-                color: 'var(--text-color)',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
+              className="field num"
+              style={{ width: 'auto', minBlockSize: '32px', padding: '4px 8px', fontSize: '0.75rem', fontWeight: 700 }}
             >
               {[6, 7, 8, 9, 10].map(val => (
                 <option key={val} value={val}>
-                  {val === 8 ? '8 (标准)' : val === 9 ? '9 (吃力)' : val === 10 ? '10 (极限)' : `${val}`}
+                  {val === 8 ? '8 · 标准' : val === 9 ? '9 · 吃力' : val === 10 ? '10 · 极限' : `${val}`}
                 </option>
               ))}
             </select>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ opacity: 0.75 }}>休息:</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>休息</span>
             <div style={{ display: 'flex', gap: '4px' }}>
-              {[60, 90, 120, 180].map(sec => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setSelectedRestTime(sec)}
-                  style={{
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    border: `1px solid ${selectedRestTime === sec ? 'var(--success-color)' : 'var(--border-color)'}`,
-                    background: selectedRestTime === sec ? 'var(--success-color)' : 'transparent',
-                    color: selectedRestTime === sec ? '#fff' : 'var(--text-color)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {sec}s
-                </button>
-              ))}
+              {[60, 90, 120, 180].map(sec => {
+                const active = selectedRestTime === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedRestTime(sec)}
+                    className="num"
+                    style={{
+                      padding: '4px 8px',
+                      minBlockSize: '30px',
+                      borderRadius: '8px',
+                      fontSize: '0.75rem',
+                      fontWeight: active ? 750 : 600,
+                      border: `1px solid ${active ? 'var(--success-color)' : 'var(--border-color)'}`,
+                      backgroundColor: active ? 'var(--success-color)' : 'var(--surface-subtle)',
+                      color: active ? '#fff' : 'var(--text-secondary)',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {sec}s
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
 
-      {/* 休息中状态面板 vs 一键完成本组 */}
+      {/* 组间休息倒计时仪表盘 vs 一键打卡行动区 */}
       {isResting ? (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-color)',
-            border: '2px solid var(--primary-color)',
-            borderRadius: '16px',
-            padding: '16px',
-            textAlign: 'center',
-            marginBottom: '20px',
-            boxShadow: '0 4px 16px rgba(37, 99, 235, 0.15)'
-          }}
-        >
-          <div style={{ fontSize: '13px', opacity: 0.75, marginBottom: '4px' }}>组间休息倒计时</div>
+        <section className="rest-panel">
+          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.04em' }}>
+            组间休息倒计时
+          </div>
           <div
+            className="num"
             style={{
-              fontSize: '38px',
-              fontWeight: 'bold',
+              fontSize: '2.75rem',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
               color: 'var(--primary-color)',
-              fontFamily: 'monospace',
-              margin: '4px 0'
+              lineHeight: 1.15,
+              marginTop: '4px'
             }}
           >
             {formatTime(restTimeLeft)}
           </div>
-          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '12px' }}>
-            <button
-              onClick={() => handleAdjustRest(30)}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-color)',
-                color: 'var(--text-color)',
-                fontSize: '13px',
-                cursor: 'pointer'
-              }}
-            >
+          <div className="rest-progress-track">
+            <div className="rest-progress-fill" style={{ width: `${restProgressPct}%` }} />
+          </div>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+            <button type="button" onClick={() => handleAdjustRest(30)} className="btn btn-secondary" style={{ minWidth: '96px' }}>
               +30 秒
             </button>
-            <button
-              onClick={handleSkipRest}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                border: 'none',
-                background: 'var(--primary-color)',
-                color: '#fff',
-                fontSize: '13px',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px'
-              }}
-            >
+            <button type="button" onClick={handleSkipRest} className="btn btn-primary" style={{ minWidth: '124px' }}>
               <SkipForward size={16} /> 结束休息
             </button>
           </div>
-        </div>
+        </section>
       ) : (
-        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', gap: '10px' }}>
           {!isCardio && (
             <button
+              type="button"
               onClick={() => handleFinishSet(true)}
-              style={{
-                padding: '14px',
-                borderRadius: '12px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--surface-color)',
-                color: 'var(--text-color)',
-                fontSize: '14px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
+              className="btn btn-secondary"
+              style={{ minBlockSize: '52px', padding: '0 14px', whiteSpace: 'nowrap', fontSize: '0.8125rem' }}
             >
-              记为热身组
+              热身组
             </button>
           )}
           <button
+            type="button"
             onClick={() => handleFinishSet(false)}
-            style={{
-              flex: 1,
-              padding: '15px',
-              fontSize: '17px',
-              fontWeight: 'bold',
-              color: '#fff',
-              backgroundColor: 'var(--success-color)',
-              border: 'none',
-              borderRadius: '12px',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-              boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)'
-            }}
+            className="btn btn-success"
+            style={{ flex: 1, minBlockSize: '52px', fontSize: '1rem', fontWeight: 750, borderRadius: '16px' }}
           >
-            <Check size={22} />
-            {isCardio
-              ? '完成有氧记录'
-              : `完成正式第 ${nextWorkingNum} 组 (休${selectedRestTime}s)`}
+            <Check size={20} strokeWidth={2.6} />
+            {isCardio ? '完成有氧记录' : `完成正式第 ${nextWorkingNum} 组 · 休 ${selectedRestTime}s`}
           </button>
         </div>
       )}
 
-      <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '20px 0' }} />
-
       {/* 本动作已完成的组数 */}
       {renderCurrentExerciseSets()}
 
-      {/* 结束训练大按钮 */}
-      <div style={{ marginTop: '36px' }}>
+      {/* 结束训练行动按钮 */}
+      <div style={{ paddingTop: '12px' }}>
         <button
+          type="button"
           onClick={handleEndWorkout}
-          style={{
-            width: '100%',
-            padding: '14px',
-            fontSize: '15px',
-            fontWeight: 'bold',
-            color: (currentSets || []).length === 0 ? 'var(--text-color)' : 'var(--danger-color)',
-            backgroundColor: 'transparent',
-            border: `1px solid ${(currentSets || []).length === 0 ? 'var(--border-color)' : 'var(--danger-color)'}`,
-            borderRadius: '12px',
-            opacity: (currentSets || []).length === 0 ? 0.75 : 1,
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer'
-          }}
+          className={`btn ${(currentSets || []).length === 0 ? 'btn-ghost' : 'btn-danger-outline'}`}
+          style={{ width: '100%', minBlockSize: '48px', borderRadius: '14px' }}
         >
-          <Square fill="currentColor" size={16} />
-          {(currentSets || []).length === 0 ? '放弃本次训练 (无做组记录)' : '结束本次训练'}
+          <Square fill="currentColor" size={14} />
+          {(currentSets || []).length === 0 ? '放弃本次训练 (无做组记录)' : '结束本次训练并结算'}
         </button>
       </div>
 
-      {/* 动作要领弹窗 */}
       {showTechniqueModal && currentEx && (
         <TechniqueCueModal exercise={currentEx} onClose={() => setShowTechniqueModal(false)} />
       )}
 
-      {/* 杠铃片速算器弹窗 */}
       {showPlateCalculator && <PlateCalculatorModal weight={weight} onClose={() => setShowPlateCalculator(false)} />}
 
-      {/* 训练结束战报总结弹窗 */}
       {summaryData && (
         <WorkoutSummaryModal
           data={summaryData}
@@ -1623,31 +1538,17 @@ export function WorkoutPage() {
   );
 }
 
-const btnStyle: React.CSSProperties = {
-  width: '32px',
-  height: '32px',
-  borderRadius: '50%',
-  border: 'none',
-  backgroundColor: 'var(--border-color)',
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-  cursor: 'pointer',
-  color: 'var(--text-color)',
-  flexShrink: 0
-};
-
 const inlineEditInputStyle: React.CSSProperties = {
   width: '54px',
-  padding: '4px 6px',
-  borderRadius: '6px',
-  border: '1px solid var(--border-color)',
+  padding: '5px 6px',
+  borderRadius: '8px',
+  border: '1px solid var(--border-strong)',
   backgroundColor: 'var(--bg-color)',
   color: 'var(--text-color)',
-  fontSize: '13px',
-  fontWeight: 'bold',
+  fontSize: '0.8125rem',
+  fontWeight: 700,
   textAlign: 'center',
-  outline: 'none'
+  fontVariantNumeric: 'tabular-nums'
 };
 
 function MetricControl({
@@ -1671,19 +1572,20 @@ function MetricControl({
 }) {
   const clamp = (next: number) => Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, next));
   return (
-    <div style={{ backgroundColor: 'var(--surface-color)', padding: '12px 6px', borderRadius: '12px', textAlign: 'center' }}>
-      <div style={{ fontSize: '13px', marginBottom: '8px', opacity: 0.8, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <span>{label}</span>
-        {extraButton}
+    <div className="metric-card">
+      <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: '2px', minHeight: '22px' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 650, color: 'var(--text-secondary)' }}>{label}</span>
+        {extraButton || (suffix && <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', fontWeight: 600 }}>{suffix}</span>)}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '4px' }}>
+
+      <div className="metric-stepper">
         <button
           type="button"
           aria-label={`减少${label}`}
           onClick={() => onChange(clamp(Number((value - step).toFixed(2))))}
-          style={btnStyle}
+          className="stepper-btn"
         >
-          <Minus size={16} />
+          <Minus size={17} strokeWidth={2.4} />
         </button>
         <SmartNumberInput
           ariaLabel={label}
@@ -1693,27 +1595,32 @@ function MetricControl({
           value={value}
           onChange={onChange}
           style={{
-            fontSize: '20px',
-            fontWeight: 'bold',
-            width: '64px',
+            width: '100%',
+            minWidth: 0,
+            fontSize: '1.625rem',
+            fontWeight: 800,
+            letterSpacing: '-0.02em',
+            fontVariantNumeric: 'tabular-nums',
             textAlign: 'center',
             border: 'none',
             background: 'transparent',
             color: 'var(--text-color)',
-            outline: 'none',
-            padding: 0
+            padding: '2px 0'
           }}
         />
         <button
           type="button"
           aria-label={`增加${label}`}
           onClick={() => onChange(clamp(Number((value + step).toFixed(2))))}
-          style={btnStyle}
+          className="stepper-btn"
         >
-          <Plus size={16} />
+          <Plus size={17} strokeWidth={2.4} />
         </button>
       </div>
-      {suffix && <div style={{ fontSize: '10px', opacity: 0.55, marginTop: '2px' }}>{suffix}</div>}
+
+      {extraButton && suffix && (
+        <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', marginTop: '-4px' }}>{suffix}</div>
+      )}
     </div>
   );
 }

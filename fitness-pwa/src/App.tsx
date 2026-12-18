@@ -1,75 +1,86 @@
 import { lazy, Suspense } from 'react';
-import { HashRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
-import { Dumbbell, ClipboardList, User } from 'lucide-react';
+import { Dumbbell, ClipboardList, BarChart3, ShieldAlert } from 'lucide-react';
 import { FeedbackProvider } from './components/FeedbackUI';
+import { useHashRoute, type AppRoute } from './hooks/useHashRoute';
 
 const WorkoutPage = lazy(() => import('./pages/WorkoutPage').then(module => ({ default: module.WorkoutPage })));
 const PlansPage = lazy(() => import('./pages/PlansPage').then(module => ({ default: module.PlansPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(module => ({ default: module.ProfilePage })));
 
-function App() {
-  return (
-    <FeedbackProvider>
-    <Router>
-      <div style={{ flex: 1, paddingBottom: '70px', overflowY: 'auto' }}>
-        {!window.isSecureContext && window.location.hostname !== 'localhost' && (
-          <div role="alert" style={{ padding: '8px 14px', background: '#92400e', color: '#fff', fontSize: '12px', textAlign: 'center' }}>
-            当前使用非安全 HTTP 连接，离线安装、通知及部分备份能力不可用；请改用 HTTPS 地址。
-          </div>
-        )}
-        <Suspense fallback={<div style={{ padding: '20px' }}>加载中...</div>}>
-          <Routes>
-            <Route path="/" element={<WorkoutPage />} />
-            <Route path="/plans" element={<PlansPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-          </Routes>
-        </Suspense>
-      </div>
+const NAV_ITEMS: { route: AppRoute; label: string; icon: typeof Dumbbell }[] = [
+  { route: '/', label: '训练', icon: Dumbbell },
+  { route: '/plans', label: '计划', icon: ClipboardList },
+  { route: '/profile', label: '统计', icon: BarChart3 }
+];
 
-      {/* 底部导航栏 (极简三大核心功能) */}
-      <nav style={{
-        position: 'fixed',
-        bottom: 0,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        width: '100%',
-        maxWidth: '600px',
-        height: '65px',
-        backgroundColor: 'var(--surface-color)',
-        borderTop: '1px solid var(--border-color)',
-        display: 'flex',
-        justifyContent: 'space-around',
-        alignItems: 'center',
-        paddingBottom: 'env(safe-area-inset-bottom)' // 适配 iPhone 底部小黑条
-      }}>
-        <NavLink to="/" style={({isActive}) => ({
-          display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: '12px',
-          color: isActive ? 'var(--primary-color)' : 'var(--text-color)',
-          opacity: isActive ? 1 : 0.6
-        })}>
-          <Dumbbell size={24} style={{ marginBottom: '4px' }} />
-          <span>训练</span>
-        </NavLink>
-        <NavLink to="/plans" style={({isActive}) => ({
-          display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: '12px',
-          color: isActive ? 'var(--primary-color)' : 'var(--text-color)',
-          opacity: isActive ? 1 : 0.6
-        })}>
-          <ClipboardList size={24} style={{ marginBottom: '4px' }} />
-          <span>计划</span>
-        </NavLink>
-        <NavLink to="/profile" style={({isActive}) => ({
-          display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: '12px',
-          color: isActive ? 'var(--primary-color)' : 'var(--text-color)',
-          opacity: isActive ? 1 : 0.6
-        })}>
-          <User size={24} style={{ marginBottom: '4px' }} />
-          <span>我的</span>
-        </NavLink>
-      </nav>
-    </Router>
-    </FeedbackProvider>
-  )
+function PageFallback() {
+  return (
+    <div className="page" style={{ alignItems: 'center', justifyContent: 'center', minBlockSize: '40dvh', color: 'var(--text-muted)' }}>
+      <span style={{ fontSize: '0.875rem' }}>加载中...</span>
+    </div>
+  );
 }
 
-export default App
+function App() {
+  const [route, navigate] = useHashRoute();
+  const showInsecureBanner =
+    typeof window !== 'undefined' && !window.isSecureContext && window.location.hostname !== 'localhost';
+
+  return (
+    <FeedbackProvider>
+      <main className="app-main">
+        {showInsecureBanner && (
+          <div
+            role="alert"
+            style={{
+              margin: '12px 16px 0',
+              padding: '9px 12px',
+              borderRadius: '12px',
+              background: 'var(--amber-soft)',
+              border: '1px solid var(--amber-border)',
+              color: 'var(--amber-color)',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              lineHeight: 1.4
+            }}
+          >
+            <ShieldAlert size={15} style={{ flexShrink: 0 }} />
+            <span>当前为 HTTP 连接，离线安装与系统通知不可用，建议后续绑定 HTTPS 域名。</span>
+          </div>
+        )}
+
+        <Suspense fallback={<PageFallback />}>
+          {route === '/' && <WorkoutPage />}
+          {route === '/plans' && <PlansPage />}
+          {route === '/profile' && <ProfilePage />}
+        </Suspense>
+      </main>
+
+      {/* 底部悬浮毛玻璃导航 Dock */}
+      <div className="bottom-dock-wrap">
+        <nav aria-label="主导航" className="bottom-dock">
+          {NAV_ITEMS.map(({ route: itemRoute, label, icon: Icon }) => {
+            const isActive = route === itemRoute;
+            return (
+              <button
+                key={itemRoute}
+                type="button"
+                className="dock-item"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => navigate(itemRoute)}
+              >
+                <Icon size={21} strokeWidth={isActive ? 2.4 : 1.8} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </FeedbackProvider>
+  );
+}
+
+export default App;

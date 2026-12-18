@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import {
   db,
   isCardioExercise,
@@ -438,9 +438,14 @@ export function extractInteractionOutputText(payload: InteractionResponsePayload
   return chunks.join('');
 }
 
-function createGenAIClient(apiKey: string, baseUrl: string = '', timeoutMs: number = DEFAULT_TIMEOUT_MS): GoogleGenAI {
+async function createGenAIClient(
+  apiKey: string,
+  baseUrl: string = '',
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): Promise<GoogleGenAI> {
   const cleanBaseUrl = normalizeBaseUrl(baseUrl);
-  return new GoogleGenAI({
+  const { GoogleGenAI: GenAIClient } = await import('@google/genai');
+  return new GenAIClient({
     apiKey: apiKey.trim(),
     httpOptions: {
       ...(cleanBaseUrl ? { baseUrl: cleanBaseUrl } : {}),
@@ -675,8 +680,8 @@ export async function requestGeminiWorkoutAnalysis(
     throw new Error('尚未配置 Gemini API Key');
   }
 
-  const client = createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
   onProgress?.('正在连接 Gemini 专家引擎...');
+  const client = await createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
 
   let lastStage = '';
   const emitStage = (stage: string) => {
@@ -731,7 +736,7 @@ export async function testGeminiConnection(
   if (!cleanKey) throw new Error('请先输入 Gemini API Key');
   const cleanBaseUrl = normalizeBaseUrl(baseUrl);
   const preferred = VALID_MODEL_IDS.has(model) ? model : DEFAULT_GEMINI_MODEL;
-  const client = createGenAIClient(cleanKey, cleanBaseUrl, TEST_TIMEOUT_MS);
+  const client = await createGenAIClient(cleanKey, cleanBaseUrl, TEST_TIMEOUT_MS);
 
   try {
     const { usedModel, didFallback } = await runWithModelFallback(preferred, async targetModel => {
@@ -872,7 +877,7 @@ export async function askAiCoachFollowUp(
     throw new Error('复盘报告数据格式异常，请重新生成复盘');
   }
 
-  const client = createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
+  const client = await createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
   const existingFollowUps = session.aiFollowUps || [];
 
   const runStandalone = () =>

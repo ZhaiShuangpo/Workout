@@ -7,18 +7,27 @@ import {
   type AiWorkoutAnalysis
 } from '../domain/aiCoach';
 import { useFeedback } from './FeedbackUI';
-import { Loader2, Sparkles, Dumbbell, Bone, Utensils, Compass, MessageCircle, Send } from 'lucide-react';
+import {
+  Loader2,
+  Sparkles,
+  Dumbbell,
+  Bone,
+  Utensils,
+  Compass,
+  MessageCircle,
+  Send
+} from 'lucide-react';
 
 export function AiAnalysisLoadingCard({ statusText }: { statusText?: string }) {
   return (
     <div
       style={{
-        background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.09), rgba(16, 185, 129, 0.09))',
-        border: '1px solid rgba(37, 99, 235, 0.3)',
-        borderRadius: '14px',
+        background: 'linear-gradient(135deg var(--in-oklab), var(--ai-soft), var(--primary-soft))',
+        border: '1px solid var(--ai-border)',
+        borderRadius: '16px',
         padding: '18px 14px',
         textAlign: 'center',
-        marginBottom: '18px'
+        marginBottom: '16px'
       }}
     >
       <div
@@ -27,20 +36,20 @@ export function AiAnalysisLoadingCard({ statusText }: { statusText?: string }) {
           alignItems: 'center',
           justifyContent: 'center',
           gap: '8px',
-          color: 'var(--primary-color)',
-          fontWeight: 'bold',
-          fontSize: '14px',
-          marginBottom: '8px'
+          color: 'var(--ai-accent)',
+          fontWeight: 750,
+          fontSize: '0.875rem',
+          marginBottom: '6px'
         }}
       >
-        <Loader2 size={18} className="spin-icon" />
-        <span>AI 专家团正在联合复盘本次训练...</span>
+        <Loader2 size={17} className="spin-icon" />
+        <span>AI 专家团正在联合复盘本次训练</span>
       </div>
-      <div style={{ fontSize: '12px', opacity: 0.78, lineHeight: 1.6 }}>
-        资深体能教练 · 人体结构学专家 · 注册运动营养师
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+        体能教练 · 人体结构学专家 · 注册运动营养师
         <br />
-        <span style={{ color: 'var(--primary-color)', fontWeight: 500 }}>
-          {statusText || '正在对比您的历史负荷、动作结构平衡与身体指标，请稍候...'}
+        <span style={{ color: 'var(--primary-color)', fontWeight: 650 }}>
+          {statusText || '正在对比您的历史负荷、动作结构平衡与身体指标...'}
         </span>
       </div>
     </div>
@@ -67,7 +76,6 @@ export function AiAnalysisReportCard({
   const [streamingAnswer, setStreamingAnswer] = useState('');
   const [localAdded, setLocalAdded] = useState<AiFollowUpItem[]>([]);
 
-  // 合并外部传入的持久化追问与当前组件刚提交的追问（去重）
   const displayedFollowUps = React.useMemo(() => {
     const base = followUps || [];
     if (localAdded.length === 0) return base;
@@ -112,28 +120,28 @@ export function AiAnalysisReportCard({
         display: 'flex',
         flexDirection: 'column',
         gap: '10px',
-        marginBottom: compact ? '0' : '18px'
+        marginBottom: compact ? '0' : '16px'
       }}
     >
-      {/* 顶部总评定调 */}
+      {/* 顶部总评定调卡 */}
       <div
         style={{
-          background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.12), rgba(16, 185, 129, 0.12))',
-          border: '1px solid rgba(37, 99, 235, 0.3)',
-          borderRadius: '12px',
-          padding: '12px'
+          background: 'linear-gradient(135deg var(--in-oklab), var(--ai-soft), var(--primary-soft))',
+          border: '1px solid var(--ai-border)',
+          borderRadius: '14px',
+          padding: '13px 14px'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 'bold', color: 'var(--primary-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '7px', flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', fontWeight: 750, color: 'var(--ai-accent)' }}>
             <Sparkles size={14} /> AI 专家团深度复盘
           </span>
           <span
             style={{
-              fontSize: '11px',
-              fontWeight: 'bold',
-              padding: '2px 8px',
-              borderRadius: '10px',
+              fontSize: '0.6875rem',
+              fontWeight: 750,
+              padding: '3px 9px',
+              borderRadius: '999px',
               backgroundColor: 'var(--primary-color)',
               color: '#fff'
             }}
@@ -141,47 +149,40 @@ export function AiAnalysisReportCard({
             {analysis.loadScore}
           </span>
         </div>
-        <div style={{ fontSize: '13px', fontWeight: 'bold', lineHeight: 1.45 }}>
+        <div style={{ fontSize: '0.875rem', fontWeight: 750, lineHeight: 1.45, color: 'var(--text-color)' }}>
           {analysis.headline}
         </div>
       </div>
 
       {/* 1. 健身教练视角 */}
       <ExpertSection
-        icon={<Dumbbell size={14} color="#3b82f6" />}
+        icon={<Dumbbell size={14} />}
         title="资深健身教练 · 负荷与进阶评估"
-        accentColor="#3b82f6"
+        accentColor="var(--primary-color)"
         items={analysis.coachReview}
       />
 
       {/* 2. 人体结构学专家视角 */}
       <ExpertSection
-        icon={<Bone size={14} color="#f59e0b" />}
+        icon={<Bone size={14} />}
         title="人体结构学专家 · 肌群张力与关节养护"
-        accentColor="#f59e0b"
+        accentColor="var(--amber-color)"
         items={analysis.biomechanics}
       />
 
       {/* 3. 注册运动营养师视角 */}
-      <div
-        style={{
-          backgroundColor: 'var(--bg-color)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '10px',
-          padding: '10px 12px'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', color: '#10b981', marginBottom: '6px' }}>
-          <Utensils size={14} color="#10b981" />
+      <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 750, color: 'var(--success-color)' }}>
+          <Utensils size={14} />
           <span>注册运动营养师 · 补充与饮食指导</span>
         </div>
-        <div style={{ fontSize: '12px', lineHeight: 1.55, opacity: 0.9, display: 'flex', flexDirection: 'column', gap: '5px' }}>
+        <div style={{ fontSize: '0.8125rem', lineHeight: 1.55, color: 'var(--text-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <div>
-            <strong>⚡ 练后黄金窗口：</strong>
+            <strong style={{ color: 'var(--success-color)' }}>练后窗口：</strong>
             {analysis.nutrition.postWorkout}
           </div>
           <div>
-            <strong>🥗 全天营养微调：</strong>
+            <strong style={{ color: 'var(--text-secondary)' }}>全天微调：</strong>
             {analysis.nutrition.dailyMacroTip}
           </div>
         </div>
@@ -189,26 +190,16 @@ export function AiAnalysisReportCard({
 
       {/* 4. 下次训练推进建议 */}
       <ExpertSection
-        icon={<Compass size={14} color="#8b5cf6" />}
+        icon={<Compass size={14} />}
         title="下次训练与周期推进建议"
-        accentColor="#8b5cf6"
+        accentColor="var(--ai-accent)"
         items={analysis.nextPlanAdvice}
       />
 
-      {/* 5. 练后顺手追问专家（多轮上下文延续） */}
+      {/* 5. 练后顺手追问专家 */}
       {sessionId !== undefined && (
-        <div
-          style={{
-            backgroundColor: 'var(--bg-color)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            padding: '10px 12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', color: 'var(--primary-color)' }}>
+        <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 750, color: 'var(--primary-color)' }}>
             <MessageCircle size={14} />
             <span>顺手追问专家</span>
           </div>
@@ -221,16 +212,16 @@ export function AiAnalysisReportCard({
                   style={{
                     backgroundColor: 'var(--surface-color)',
                     border: '1px solid var(--border-color)',
-                    borderRadius: '8px',
-                    padding: '8px 10px',
-                    fontSize: '12px',
+                    borderRadius: '12px',
+                    padding: '9px 11px',
+                    fontSize: '0.8125rem',
                     lineHeight: 1.55
                   }}
                 >
-                  <div style={{ fontWeight: 'bold', color: 'var(--primary-color)', marginBottom: '4px' }}>
-                    Q: {item.question}
+                  <div style={{ fontWeight: 700, color: 'var(--primary-color)', marginBottom: '4px', fontSize: '0.75rem' }}>
+                    问：{item.question}
                   </div>
-                  <div style={{ whiteSpace: 'pre-wrap', opacity: 0.9 }}>{item.answer}</div>
+                  <div style={{ whiteSpace: 'pre-wrap', color: 'var(--text-color)' }}>{item.answer}</div>
                 </div>
               ))}
             </div>
@@ -240,20 +231,20 @@ export function AiAnalysisReportCard({
             <div
               style={{
                 backgroundColor: 'var(--surface-color)',
-                border: '1px solid rgba(37, 99, 235, 0.35)',
-                borderRadius: '8px',
-                padding: '8px 10px',
-                fontSize: '12px',
+                border: '1px solid var(--primary-border)',
+                borderRadius: '12px',
+                padding: '9px 11px',
+                fontSize: '0.8125rem',
                 lineHeight: 1.55
               }}
             >
-              <div style={{ fontWeight: 'bold', color: 'var(--primary-color)', marginBottom: '4px' }}>
-                Q: {pendingQuestion}
+              <div style={{ fontWeight: 700, color: 'var(--primary-color)', marginBottom: '4px', fontSize: '0.75rem' }}>
+                问：{pendingQuestion}
               </div>
               {streamingAnswer ? (
-                <div style={{ whiteSpace: 'pre-wrap', opacity: 0.9 }}>{streamingAnswer}</div>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{streamingAnswer}</div>
               ) : (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', opacity: 0.72 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
                   <Loader2 size={13} className="spin-icon" />
                   <span>专家正在结合本次记录思考回复...</span>
                 </div>
@@ -261,7 +252,6 @@ export function AiAnalysisReportCard({
             </div>
           )}
 
-          {/* 快捷提问芯片 */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             {FOLLOW_UP_QUICK_PROMPTS.map(promptText => (
               <button
@@ -269,26 +259,18 @@ export function AiAnalysisReportCard({
                 type="button"
                 disabled={isAsking}
                 onClick={() => void handleAsk(promptText)}
-                style={{
-                  fontSize: '11px',
-                  padding: '4px 8px',
-                  borderRadius: '999px',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--surface-color)',
-                  color: 'var(--text-color)',
-                  cursor: isAsking ? 'not-allowed' : 'pointer',
-                  opacity: isAsking ? 0.5 : 0.9
-                }}
+                className="chip"
+                style={{ minBlockSize: '28px', padding: '3px 10px', fontSize: '0.6875rem' }}
               >
                 {promptText}
               </button>
             ))}
           </div>
 
-          {/* 自由追问输入框（含 IME 组合态回车保护） */}
           <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
             <input
               type="text"
+              aria-label="追问专家"
               value={question}
               disabled={isAsking}
               onChange={e => setQuestion(e.target.value)}
@@ -300,38 +282,16 @@ export function AiAnalysisReportCard({
                 }
               }}
               placeholder="针对本次动作、饮食或拉伸继续追问..."
-              style={{
-                flex: 1,
-                minWidth: 0,
-                padding: '7px 10px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--surface-color)',
-                color: 'var(--text-color)',
-                fontSize: '12px',
-                outline: 'none'
-              }}
+              className="field"
+              style={{ flex: 1, minWidth: 0, minBlockSize: '38px', fontSize: '0.8125rem', backgroundColor: 'var(--surface-color)' }}
             />
             <button
               type="button"
               aria-label="发送追问"
               disabled={isAsking || !question.trim()}
               onClick={() => void handleAsk(question)}
-              style={{
-                padding: '7px 11px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: 'var(--primary-color)',
-                color: '#fff',
-                fontSize: '12px',
-                fontWeight: 'bold',
-                cursor: isAsking || !question.trim() ? 'not-allowed' : 'pointer',
-                opacity: isAsking || !question.trim() ? 0.5 : 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                flexShrink: 0
-              }}
+              className="btn btn-primary"
+              style={{ minBlockSize: '38px', padding: '6px 12px', fontSize: '0.75rem', borderRadius: '10px', flexShrink: 0 }}
             >
               {isAsking ? <Loader2 size={13} className="spin-icon" /> : <Send size={13} />}
               <span>提问</span>
@@ -355,21 +315,17 @@ function ExpertSection({
   items: string[];
 }) {
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--bg-color)',
-        border: '1px solid var(--border-color)',
-        borderRadius: '10px',
-        padding: '10px 12px'
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 'bold', color: accentColor, marginBottom: '6px' }}>
+    <div className="card-subtle" style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 750, color: accentColor }}>
         {icon}
         <span>{title}</span>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '12px', lineHeight: 1.55, opacity: 0.9 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.8125rem', lineHeight: 1.55, color: 'var(--text-color)' }}>
         {items.map((item, idx) => (
-          <div key={idx}>• {item}</div>
+          <div key={idx} style={{ display: 'flex', gap: '6px' }}>
+            <span style={{ color: accentColor, fontWeight: 800 }}>·</span>
+            <span>{item}</span>
+          </div>
         ))}
       </div>
     </div>
