@@ -102,6 +102,7 @@ export function WorkoutPage() {
   const [aiStatus, setAiStatus] = useState<PostWorkoutAiStatus>('idle');
   const [aiAnalysis, setAiAnalysis] = useState<AiWorkoutAnalysis | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiStage, setAiStage] = useState<string>('');
   const [showAiSettingsModal, setShowAiSettingsModal] = useState(false);
 
   const triggerSessionAiAnalysis = useCallback(async (sessionId: number) => {
@@ -111,8 +112,11 @@ export function WorkoutPage() {
     }
     setAiStatus('loading');
     setAiError(null);
+    setAiStage('正在连接 Gemini 专家引擎...');
     try {
-      const result = await generateAndSaveSessionAiAnalysis(sessionId);
+      const result = await generateAndSaveSessionAiAnalysis(sessionId, stage => {
+        setAiStage(stage);
+      });
       setAiAnalysis(result);
       setAiStatus('success');
     } catch (err) {
@@ -278,7 +282,7 @@ export function WorkoutPage() {
     );
 
     const tpl = templates.find(t => t.id === templateId);
-    const orderedPlan = tpl?.exercises ? [...tpl.exercises].sort((a, b) => a.order - b.order) : [];
+    const orderedPlan = tpl?.exercises ? tpl.exercises.toSorted((a, b) => a.order - b.order) : [];
     const firstExId = orderedPlan[0]?.exerciseId ?? tpl?.exerciseIds[0] ?? allExercises[0]?.id ?? 0;
 
     if (firstExId) {
@@ -290,7 +294,7 @@ export function WorkoutPage() {
 
   // 根据当前会话的模板过滤动作列表（保留原有计划动作 / 同类替换双模式）
   const plannedIds = sessionTemplate?.exercises
-    ? [...sessionTemplate.exercises].sort((a, b) => a.order - b.order).map(item => item.exerciseId)
+    ? sessionTemplate.exercises.toSorted((a, b) => a.order - b.order).map(item => item.exerciseId)
     : sessionTemplate?.exerciseIds;
   const selectedBaseExercise = allExercises.find(e => e.id === selectedExId);
 
@@ -1082,6 +1086,7 @@ export function WorkoutPage() {
             aiStatus={aiStatus}
             aiAnalysis={aiAnalysis}
             aiError={aiError}
+            aiStage={aiStage}
             onRetryAi={() => void triggerSessionAiAnalysis(summaryData.sessionId)}
             onOpenAiSettings={() => setShowAiSettingsModal(true)}
             onClose={() => setSummaryData(null)}
@@ -1596,6 +1601,7 @@ export function WorkoutPage() {
           aiStatus={aiStatus}
           aiAnalysis={aiAnalysis}
           aiError={aiError}
+          aiStage={aiStage}
           onRetryAi={() => void triggerSessionAiAnalysis(summaryData.sessionId)}
           onOpenAiSettings={() => setShowAiSettingsModal(true)}
           onClose={() => setSummaryData(null)}

@@ -5,10 +5,12 @@ import {
   DEFAULT_GEMINI_MODEL,
   GOAL_LABELS,
   getGeminiConfig,
+  normalizeBaseUrl,
   saveGeminiConfig,
   testGeminiConnection
 } from '../domain/aiCoach';
 import { useFeedback } from './FeedbackUI';
+import { ModalDialog } from './ModalDialog';
 import { X, Sparkles, Eye, EyeOff, CheckCircle2, Loader2, Save } from 'lucide-react';
 
 interface AiSettingsModalProps {
@@ -30,6 +32,7 @@ function AiSettingsModalContent({
 
   const [apiKey, setApiKey] = useState(initialGemini.apiKey);
   const [model, setModel] = useState(initialGemini.model || DEFAULT_GEMINI_MODEL);
+  const [baseUrl, setBaseUrl] = useState(initialGemini.baseUrl);
   const [showKey, setShowKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
 
@@ -43,7 +46,8 @@ function AiSettingsModalContent({
   const handleTestConnection = async () => {
     setIsTesting(true);
     try {
-      const res = await testGeminiConnection(apiKey, model);
+      const cleanBaseUrl = normalizeBaseUrl(baseUrl);
+      const res = await testGeminiConnection(apiKey, model, cleanBaseUrl);
       if (res.didFallback) {
         setModel(res.usedModel);
         toast(`连接通过！原模型高峰拥堵，已自动为您切换至空闲模型 ${res.usedModel}`);
@@ -78,7 +82,15 @@ function AiSettingsModalContent({
       return;
     }
 
-    saveGeminiConfig(apiKey, model);
+    let cleanBaseUrl: string;
+    try {
+      cleanBaseUrl = normalizeBaseUrl(baseUrl);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '自定义 API 代理地址格式无效', 'error');
+      return;
+    }
+
+    saveGeminiConfig(apiKey, model, cleanBaseUrl);
 
     await db.userProfiles.put({
       id: 'current',
@@ -96,64 +108,39 @@ function AiSettingsModalContent({
   };
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 10010,
-        backgroundColor: 'rgba(0, 0, 0, 0.65)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-        backdropFilter: 'blur(4px)'
-      }}
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          color: 'var(--text-color)',
-          borderRadius: '18px',
-          padding: '20px',
-          width: '100%',
-          maxWidth: '430px',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          border: '1px solid var(--border-color)',
-          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.4)'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '10px',
-                background: 'linear-gradient(135deg, rgba(37,99,235,0.18), rgba(16,185,129,0.18))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary-color)'
-              }}
-            >
-              <Sparkles size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 'bold' }}>AI 专家团与身体档案</h3>
-              <span style={{ fontSize: '11px', opacity: 0.6 }}>配置 Gemini 密钥与基础体征，获取精准练后指导</span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ background: 'none', border: 'none', color: 'var(--text-color)', opacity: 0.7, cursor: 'pointer', padding: '4px', display: 'flex' }}
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '10px',
+              background: 'linear-gradient(135deg, rgba(37,99,235,0.18), rgba(16,185,129,0.18))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--primary-color)'
+            }}
           >
-            <X size={20} />
-          </button>
+            <Sparkles size={18} />
+          </div>
+          <div>
+            <h3 id="ai-settings-dialog-title" style={{ margin: 0, fontSize: '17px', fontWeight: 'bold' }}>
+              AI 专家团与身体档案
+            </h3>
+            <span style={{ fontSize: '11px', opacity: 0.6 }}>配置 Gemini 密钥与基础体征，获取精准练后指导</span>
+          </div>
         </div>
+        <button
+          type="button"
+          aria-label="关闭设置弹窗"
+          onClick={onClose}
+          style={{ background: 'none', border: 'none', color: 'var(--text-color)', opacity: 0.7, cursor: 'pointer', padding: '4px', display: 'flex' }}
+        >
+          <X size={20} />
+        </button>
+      </div>
 
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* Gemini API Key 模块 */}
@@ -234,8 +221,22 @@ function AiSettingsModalContent({
               </select>
             </div>
 
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', opacity: 0.75, marginBottom: '4px' }}>
+                自定义 API 代理地址 (选填 · 解决国内网络直连报错)
+              </label>
+              <input
+                type="url"
+                placeholder="留空直连 Google，如 https://your-proxy.workers.dev"
+                value={baseUrl}
+                onChange={e => setBaseUrl(e.target.value)}
+                autoComplete="off"
+                style={fieldStyle}
+              />
+            </div>
+
             <span style={{ fontSize: '11px', opacity: 0.55, lineHeight: 1.4 }}>
-              密钥仅保存在当前设备本地浏览器中，训练结束时由浏览器直连 Google 官方接口，不会导出到备份文件。
+              密钥与代理地址仅保存在当前设备本地浏览器中，不会导出到备份文件。
             </span>
           </div>
 
@@ -360,20 +361,26 @@ function AiSettingsModalContent({
             </button>
           </div>
         </form>
-      </div>
     </div>
   );
 }
 
 export function AiSettingsModal(props: AiSettingsModalProps) {
-  if (!props.isOpen) return null;
   return (
-    <AiSettingsModalContent
-      profile={props.profile}
-      currentBodyWeight={props.currentBodyWeight}
+    <ModalDialog
+      isOpen={props.isOpen}
       onClose={props.onClose}
-      onSaved={props.onSaved}
-    />
+      ariaLabelledBy="ai-settings-dialog-title"
+      maxWidth="430px"
+      padding="20px"
+    >
+      <AiSettingsModalContent
+        profile={props.profile}
+        currentBodyWeight={props.currentBodyWeight}
+        onClose={props.onClose}
+        onSaved={props.onSaved}
+      />
+    </ModalDialog>
   );
 }
 

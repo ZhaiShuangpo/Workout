@@ -1,7 +1,9 @@
+import { GoogleGenAI } from '@google/genai';
 import {
   db,
   isCardioExercise,
   isTimedHoldExercise,
+  type AiFollowUpItem,
   type BodyMetric,
   type Exercise,
   type TrainingGoal,
@@ -32,25 +34,32 @@ export interface AiWorkoutAnalysis {
   nextPlanAdvice: string[];
 }
 
+export const FOLLOW_UP_QUICK_PROMPTS = [
+  '换个更省事的家常菜搭配',
+  '给我3个针对今天的拉伸动作',
+  '下周怎么安全加重量？'
+] as const;
+
 const GEMINI_API_KEY_STORAGE = 'fitness_gemini_api_key';
 const GEMINI_MODEL_STORAGE = 'fitness_gemini_model';
+const GEMINI_BASE_URL_STORAGE = 'fitness_gemini_base_url';
+const DEFAULT_TIMEOUT_MS = 45_000;
+const TEST_TIMEOUT_MS = 20_000;
+
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export const AVAILABLE_GEMINI_MODELS = [
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (推荐 · 高并发极少拥堵)' },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (均衡全面)' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (稳定高速)' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite (超轻量极速备选)' },
-  { id: 'gemini-4-argon', label: 'Gemini 4 Argon (深度推理分析)' },
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (高阶专家模型)' }
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (默认 · 极速低拥堵)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (均衡新一代主力)' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (高阶深度分析)' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon (旗舰专家 · 仅付费层)' }
 ] as const;
 
+// 自动降级链仅包含全层级高可用模型，避免免费用户误落入仅付费层的 Neon
 const FALLBACK_MODEL_CHAIN = [
   'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-3.1-flash-lite',
   'gemini-4-hydrogen',
-  'gemini-4-argon'
+  'gemini-4-carbon'
 ] as const;
 
 const VALID_MODEL_IDS = new Set<string>(AVAILABLE_GEMINI_MODELS.map(m => m.id));
@@ -62,26 +71,60 @@ export const GOAL_LABELS: Record<TrainingGoal, string> = {
   health: '健康体能'
 };
 
-export function getGeminiConfig(): { apiKey: string; model: string } {
+export function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (!/^https?:\/\/[^/\s]+/i.test(trimmed)) {
+    throw new Error('自定义 API 代理地址须以 https:// 或 http:// 开头');
+  }
+  return trimmed;
+}
+
+export function getThinkingLevelForModel(model: string): 'low' | 'medium' {
+  // Gemini 4 系列最低支持 low，禁止传 minimal；Flash-Lite 用 low 保障极速稳定，Gemini 4 用 medium 平衡深度与响应速度
+  if (model === 'gemini-3.5-flash-lite') return 'low';
+  return 'medium';
+}
+
+export function getGeminiConfig(): { apiKey: string; model: string; baseUrl: string } {
   if (typeof localStorage === 'undefined') {
-    return { apiKey: '', model: DEFAULT_GEMINI_MODEL };
+    return { apiKey: '', model: DEFAULT_GEMINI_MODEL, baseUrl: '' };
   }
   const apiKey = (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
   const savedModel = (localStorage.getItem(GEMINI_MODEL_STORAGE) || '').trim();
   const model = VALID_MODEL_IDS.has(savedModel) ? savedModel : DEFAULT_GEMINI_MODEL;
-  return { apiKey, model };
+  const rawBaseUrl = (localStorage.getItem(GEMINI_BASE_URL_STORAGE) || '').trim();
+  let baseUrl: string;
+  try {
+    baseUrl = normalizeBaseUrl(rawBaseUrl);
+  } catch {
+    baseUrl = '';
+  }
+  return { apiKey, model, baseUrl };
 }
 
-export function saveGeminiConfig(apiKey: string, model: string = DEFAULT_GEMINI_MODEL) {
+export function saveGeminiConfig(
+  apiKey: string,
+  model: string = DEFAULT_GEMINI_MODEL,
+  baseUrl: string = ''
+) {
   if (typeof localStorage === 'undefined') return;
   const cleanKey = apiKey.trim();
-  const cleanModel = model.trim() || DEFAULT_GEMINI_MODEL;
+  const cleanModel = VALID_MODEL_IDS.has(model.trim()) ? model.trim() : DEFAULT_GEMINI_MODEL;
+  const cleanBaseUrl = normalizeBaseUrl(baseUrl);
+
   if (cleanKey) {
     localStorage.setItem(GEMINI_API_KEY_STORAGE, cleanKey);
   } else {
     localStorage.removeItem(GEMINI_API_KEY_STORAGE);
   }
   localStorage.setItem(GEMINI_MODEL_STORAGE, cleanModel);
+
+  if (cleanBaseUrl) {
+    localStorage.setItem(GEMINI_BASE_URL_STORAGE, cleanBaseUrl);
+  } else {
+    localStorage.removeItem(GEMINI_BASE_URL_STORAGE);
+  }
 }
 
 export function hasGeminiApiKey(): boolean {
@@ -177,7 +220,7 @@ export function buildWorkoutAnalysisPrompt(input: PromptBuildInput): string {
   // 近 30 天体重变化趋势
   let weightTrendStr = '暂无近期多次记录';
   if (recentBodyMetrics.length >= 2) {
-    const sorted = [...recentBodyMetrics].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    const sorted = recentBodyMetrics.toSorted((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const oldest = sorted[0];
     const newest = sorted[sorted.length - 1];
     const diff = Number((newest.weight - oldest.weight).toFixed(1));
@@ -256,7 +299,7 @@ export function buildWorkoutAnalysisPrompt(input: PromptBuildInput): string {
       if (new Date(pSess.startTime).getTime() >= sessionStartMs) continue;
       const pSets = (pastSetsBySession.get(pSess.id!) || [])
         .filter(s => s.exerciseId === group.exerciseId)
-        .sort((a, b) => (a.setNumber || 0) - (b.setNumber || 0) || (a.id || 0) - (b.id || 0));
+        .toSorted((a, b) => (a.setNumber || 0) - (b.setNumber || 0) || (a.id || 0) - (b.id || 0));
       if (pSets.length > 0) {
         const pWeight = pSess.bodyWeight ?? effectiveWeight;
         const pWorking = pSets.filter(s => s.setKind !== 'warmup');
@@ -319,6 +362,12 @@ const SYSTEM_INSTRUCTION = `你是由以下三位顶尖专家组成的私人运�
 - 每条要点控制在 1~2 句话以内，极适合手机屏幕快速阅读。
 - 营养建议同时给出精确克数（如蛋白质 30g、碳水 50g）与日常食物直观参照（如 1勺蛋白粉/4个鸡蛋白 + 1碗米饭/1根大香蕉）。`;
 
+const FOLLOW_UP_SYSTEM_INSTRUCTION = `你是用户的私人运动健康专家团（体能教练 + 人体结构学专家 + 注册运动营养师），正在针对刚刚完成的本次训练复盘回答用户的追问。
+要求：
+- 严守极简克制原则，拒绝寒暄套话，直接给出清晰可落地执行的建议；
+- 回答控制在 120~240 字以内，善用简短要点列表，适合手机屏幕一眼看完；
+- 所有建议紧密结合用户本次完成的动作、重量/强度与身体情况。`;
+
 const RESPONSE_JSON_SCHEMA = {
   type: 'object',
   properties: {
@@ -364,6 +413,7 @@ const RESPONSE_JSON_SCHEMA = {
 };
 
 interface InteractionResponsePayload {
+  id?: string;
   steps?: {
     type?: string;
     content?: { type?: string; text?: string }[];
@@ -388,167 +438,329 @@ export function extractInteractionOutputText(payload: InteractionResponsePayload
   return chunks.join('');
 }
 
-async function callGeminiInteractions(
-  apiKey: string,
-  model: string,
-  userPrompt: string,
-  useStructuredSchema = true
-): Promise<Response> {
-  const url = 'https://generativelanguage.googleapis.com/v1/interactions';
-  const body: Record<string, unknown> = {
-    model,
-    input: userPrompt,
-    store: false
-  };
-
-  if (useStructuredSchema) {
-    body.system_instruction = SYSTEM_INSTRUCTION;
-    body.response_format = {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: RESPONSE_JSON_SCHEMA
-    };
-  }
-
-  return fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey
-    },
-    body: JSON.stringify(body)
+function createGenAIClient(apiKey: string, baseUrl: string = '', timeoutMs: number = DEFAULT_TIMEOUT_MS): GoogleGenAI {
+  const cleanBaseUrl = normalizeBaseUrl(baseUrl);
+  return new GoogleGenAI({
+    apiKey: apiKey.trim(),
+    httpOptions: {
+      ...(cleanBaseUrl ? { baseUrl: cleanBaseUrl } : {}),
+      timeout: timeoutMs
+    }
   });
 }
 
-async function extractGeminiError(resp: Response): Promise<string> {
-  try {
-    const errJson = (await resp.json()) as { error?: { message?: string; status?: string } };
-    const msg = errJson?.error?.message || '';
-    if (resp.status === 400 && msg.toLowerCase().includes('api key')) {
-      return 'API Key 无效，请检查密钥是否填写完整且无多余空格';
-    }
-    if (resp.status === 401 || resp.status === 403) {
-      return 'API Key 权限不足或无效，请核对 Gemini API Key';
-    }
-    if (resp.status === 429) {
-      return '当前 API Key 请求频率或免费额度已达上限 (429)，请稍后再试';
-    }
-    if (resp.status === 503 || msg.toLowerCase().includes('high demand') || msg.toLowerCase().includes('overloaded')) {
-      return 'Gemini 官方节点当前处于访问高峰 (503 High Demand)，请稍等片刻后重试';
-    }
-    if (msg) return `请求失败 (${resp.status}): ${msg}`;
-  } catch {
-    // ignore JSON parse failure
+export function getErrorStatus(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const record = err as { status?: unknown; statusCode?: unknown; message?: unknown };
+  if (typeof record.status === 'number') return record.status;
+  if (typeof record.statusCode === 'number') return record.statusCode;
+  if (typeof record.message === 'string') {
+    const match = record.message.match(/\b(400|401|403|404|408|429|500|502|503|504)\b/);
+    if (match) return Number(match[1]);
   }
-  return `AI 服务请求失败 (HTTP ${resp.status})`;
+  return undefined;
 }
 
-function isRetryableModelStatus(status: number): boolean {
-  return status === 503 || status === 502 || status === 504 || status === 429 || status === 404;
+function isRetryableModelError(err: unknown): boolean {
+  const status = getErrorStatus(err);
+  if (status !== undefined) {
+    return status === 503 || status === 502 || status === 504 || status === 429 || status === 404;
+  }
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  return msg.includes('high demand') || msg.includes('overloaded') || msg.includes('unavailable');
+}
+
+function isTransientCongestion(err: unknown): boolean {
+  const status = getErrorStatus(err);
+  return status === 503 || status === 502 || status === 504;
+}
+
+function isNetworkOrTimeoutError(err: unknown): boolean {
+  if (!err) return false;
+  const name = err instanceof Error ? err.name : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed')
+  );
+}
+
+export function formatGeminiError(err: unknown, hasCustomBaseUrl: boolean): string {
+  const status = getErrorStatus(err);
+  const rawMsg = err instanceof Error ? err.message : String(err || '');
+  const lower = rawMsg.toLowerCase();
+
+  if (lower.includes('timeout') || lower.includes('timed out') || (err instanceof Error && err.name === 'AbortError')) {
+    return hasCustomBaseUrl
+      ? 'AI 请求超时（超过 45 秒），请检查您的代理服务状态后重试'
+      : 'AI 请求超时（超过 45 秒），国内网络直连 Google 偶发丢包，可在 AI 设置中填写自定义 API 代理地址';
+  }
+
+  if (isNetworkOrTimeoutError(err) && status === undefined) {
+    return hasCustomBaseUrl
+      ? '无法连接到您配置的自定义 API 代理地址，请检查代理域名与网络环境'
+      : '无法直连 Google AI 接口（蜂窝/Wi-Fi 环境下常见）。请检查网络，或在 AI 设置中填写自定义 API 代理地址';
+  }
+
+  if (status === 400 && lower.includes('api key')) {
+    return 'API Key 无效，请检查密钥是否填写完整且无多余空格';
+  }
+  if (status === 401 || status === 403) {
+    return 'API Key 权限不足或无效（如选择了 Neon 旗舰模型需付费层权限）';
+  }
+  if (status === 429) {
+    return '当前 API Key 请求频率或免费额度已达上限 (429)，请稍后再试';
+  }
+  if (status === 503 || lower.includes('high demand') || lower.includes('overloaded')) {
+    return 'Gemini 官方节点当前处于访问高峰 (503 High Demand)，请稍等片刻后重试';
+  }
+  if (rawMsg) {
+    return status ? `请求失败 (${status}): ${rawMsg}` : rawMsg;
+  }
+  return 'AI 服务请求失败，请稍后重试';
 }
 
 function delayMs(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function callGeminiWithFallback(
-  apiKey: string,
+export async function runWithModelFallback<T>(
   preferredModel: string,
-  userPrompt: string,
-  useStructuredSchema: boolean,
-  fetcher: typeof callGeminiInteractions = callGeminiInteractions
-): Promise<{ resp: Response; usedModel: string; didFallback: boolean }> {
+  executor: (model: string) => Promise<T>,
+  onFallback?: (nextModel: string) => void
+): Promise<{ result: T; usedModel: string; didFallback: boolean }> {
   const primary = preferredModel || DEFAULT_GEMINI_MODEL;
 
-  // 1. 首选模型首次请求
-  let lastResp = await fetcher(apiKey, primary, userPrompt, useStructuredSchema);
-  if (lastResp.ok) {
-    return { resp: lastResp, usedModel: primary, didFallback: false };
-  }
-
-  // 若为 400/401/403（如 API Key 本身错误），直接返回无需切换模型重试
-  if (!isRetryableModelStatus(lastResp.status)) {
-    return { resp: lastResp, usedModel: primary, didFallback: false };
-  }
-
-  // 2. 若遇 503/502/504 瞬时拥堵，短暂退避后对首选模型重试一次
-  if (lastResp.status === 503 || lastResp.status === 502 || lastResp.status === 504) {
-    await delayMs(700);
-    lastResp = await fetcher(apiKey, primary, userPrompt, useStructuredSchema);
-    if (lastResp.ok) {
-      return { resp: lastResp, usedModel: primary, didFallback: false };
+  try {
+    const result = await executor(primary);
+    return { result, usedModel: primary, didFallback: false };
+  } catch (firstErr) {
+    let lastErr: unknown = firstErr;
+    if (!isRetryableModelError(firstErr)) {
+      throw firstErr;
     }
-    if (!isRetryableModelStatus(lastResp.status)) {
-      return { resp: lastResp, usedModel: primary, didFallback: false };
-    }
-  }
 
-  // 3. 自动级联降级到高可用低拥堵备选模型链（优先 Flash-Lite 高吞吐节点）
-  for (const candidate of FALLBACK_MODEL_CHAIN) {
-    if (candidate === primary) continue;
-    const candidateResp = await fetcher(apiKey, candidate, userPrompt, useStructuredSchema);
-    if (candidateResp.ok) {
-      return { resp: candidateResp, usedModel: candidate, didFallback: true };
+    // 503/502/504 瞬时拥堵时，短暂退避后对首选模型重试一次
+    if (isTransientCongestion(firstErr)) {
+      await delayMs(700);
+      try {
+        const retryResult = await executor(primary);
+        return { result: retryResult, usedModel: primary, didFallback: false };
+      } catch (retryErr) {
+        lastErr = retryErr;
+        if (!isRetryableModelError(retryErr)) {
+          throw retryErr;
+        }
+      }
     }
-    lastResp = candidateResp;
-    if (!isRetryableModelStatus(candidateResp.status)) {
-      break;
-    }
-  }
 
-  return { resp: lastResp, usedModel: primary, didFallback: false };
+    // 自动级联降级到高可用低拥堵备选模型链
+    for (const candidate of FALLBACK_MODEL_CHAIN) {
+      if (candidate === primary) continue;
+      onFallback?.(candidate);
+      try {
+        const candidateResult = await executor(candidate);
+        return { result: candidateResult, usedModel: candidate, didFallback: true };
+      } catch (candidateErr) {
+        lastErr = candidateErr;
+        if (!isRetryableModelError(candidateErr)) {
+          throw candidateErr;
+        }
+      }
+    }
+
+    throw lastErr;
+  }
 }
 
-export async function requestGeminiWorkoutAnalysis(prompt: string): Promise<AiWorkoutAnalysis> {
-  const { apiKey, model } = getGeminiConfig();
+function inferStreamingStage(accumulatedJson: string): string {
+  if (accumulatedJson.includes('"nextPlanAdvice"')) {
+    return '正在制定下次训练进阶方案...';
+  }
+  if (accumulatedJson.includes('"nutrition"')) {
+    return '注册运动营养师正在配比练后黄金餐食...';
+  }
+  if (accumulatedJson.includes('"biomechanics"')) {
+    return '人体结构学专家正在评估肌群张力与关节养护...';
+  }
+  if (accumulatedJson.includes('"coachReview"')) {
+    return '资深体能教练正在复盘负荷与 RPE 表现...';
+  }
+  return '专家团正在撰写结构化复盘报告...';
+}
+
+async function streamInteractionCall(
+  client: GoogleGenAI,
+  params: {
+    model: string;
+    input: string;
+    systemInstruction?: string;
+    previousInteractionId?: string;
+    useStructuredSchema?: boolean;
+    store?: boolean;
+    timeoutMs?: number;
+  },
+  callbacks?: {
+    onThought?: () => void;
+    onTextDelta?: (chunk: string, accumulated: string) => void;
+  }
+): Promise<{ text: string; interactionId?: string }> {
+  const stream = await client.interactions.create(
+    {
+      model: params.model,
+      input: params.input,
+      store: params.store ?? true,
+      stream: true,
+      ...(params.previousInteractionId ? { previous_interaction_id: params.previousInteractionId } : {}),
+      ...(params.systemInstruction ? { system_instruction: params.systemInstruction } : {}),
+      generation_config: {
+        thinking_level: getThinkingLevelForModel(params.model)
+      },
+      ...(params.useStructuredSchema
+        ? {
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: RESPONSE_JSON_SCHEMA
+            }
+          }
+        : {})
+    },
+    {
+      timeout_ms: params.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    }
+  );
+
+  let accumulatedText = '';
+  let interactionId: string | undefined;
+
+  for await (const event of stream) {
+    if (event.event_type === 'interaction.created') {
+      if (event.interaction?.id) interactionId = event.interaction.id;
+    } else if (event.event_type === 'interaction.completed') {
+      if (event.interaction?.id) interactionId = event.interaction.id;
+    } else if (event.event_type === 'step.delta') {
+      if (event.delta.type === 'thought_summary') {
+        callbacks?.onThought?.();
+      } else if (event.delta.type === 'text' && event.delta.text) {
+        accumulatedText += event.delta.text;
+        callbacks?.onTextDelta?.(event.delta.text, accumulatedText);
+      }
+    } else if (event.event_type === 'error') {
+      throw new Error(event.error?.message || 'Gemini 流式响应异常中断');
+    }
+  }
+
+  return { text: accumulatedText, interactionId };
+}
+
+export interface WorkoutAnalysisResult {
+  analysis: AiWorkoutAnalysis;
+  interactionId?: string;
+  usedModel: string;
+}
+
+export async function requestGeminiWorkoutAnalysis(
+  prompt: string,
+  onProgress?: (stage: string) => void
+): Promise<WorkoutAnalysisResult> {
+  const { apiKey, model, baseUrl } = getGeminiConfig();
   if (!apiKey) {
     throw new Error('尚未配置 Gemini API Key');
   }
 
-  let resp: Response;
+  const client = createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
+  onProgress?.('正在连接 Gemini 专家引擎...');
+
+  let lastStage = '';
+  const emitStage = (stage: string) => {
+    if (stage !== lastStage) {
+      lastStage = stage;
+      onProgress?.(stage);
+    }
+  };
+
   try {
-    const res = await callGeminiWithFallback(apiKey, model, prompt, true);
-    resp = res.resp;
-  } catch {
-    throw new Error('网络连接失败，请检查手机网络后点击重试');
-  }
+    const { result, usedModel } = await runWithModelFallback(
+      model,
+      targetModel =>
+        streamInteractionCall(
+          client,
+          {
+            model: targetModel,
+            input: prompt,
+            systemInstruction: SYSTEM_INSTRUCTION,
+            useStructuredSchema: true,
+            store: true,
+            timeoutMs: DEFAULT_TIMEOUT_MS
+          },
+          {
+            onThought: () => emitStage('专家团正在对比历史负荷与动作结构...'),
+            onTextDelta: (_chunk, accumulated) => emitStage(inferStreamingStage(accumulated))
+          }
+        ),
+      fallbackModel => emitStage(`当前节点高峰拥堵，已切换至 ${fallbackModel}...`)
+    );
 
-  if (!resp.ok) {
-    throw new Error(await extractGeminiError(resp));
+    const parsed = parseAiAnalysisJson(result.text);
+    if (!parsed) {
+      throw new Error('AI 返回内容解析异常，请点击重试');
+    }
+    return {
+      analysis: parsed,
+      interactionId: result.interactionId,
+      usedModel
+    };
+  } catch (err) {
+    throw new Error(formatGeminiError(err, Boolean(baseUrl)), { cause: err });
   }
-
-  const data = (await resp.json()) as InteractionResponsePayload;
-  const rawText = extractInteractionOutputText(data);
-  const parsed = parseAiAnalysisJson(rawText);
-  if (!parsed) {
-    throw new Error('AI 返回内容解析异常，请点击重试');
-  }
-  return parsed;
 }
 
 export async function testGeminiConnection(
   apiKey: string,
-  model: string
+  model: string,
+  baseUrl: string = ''
 ): Promise<{ usedModel: string; didFallback: boolean }> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) throw new Error('请先输入 Gemini API Key');
-  const preferred = model || DEFAULT_GEMINI_MODEL;
-  let result: { resp: Response; usedModel: string; didFallback: boolean };
+  const cleanBaseUrl = normalizeBaseUrl(baseUrl);
+  const preferred = VALID_MODEL_IDS.has(model) ? model : DEFAULT_GEMINI_MODEL;
+  const client = createGenAIClient(cleanKey, cleanBaseUrl, TEST_TIMEOUT_MS);
+
   try {
-    result = await callGeminiWithFallback(cleanKey, preferred, '请仅回复 OK', false);
-  } catch {
-    throw new Error('网络无法连接到 Gemini 服务，请检查网络环境');
+    const { usedModel, didFallback } = await runWithModelFallback(preferred, async targetModel => {
+      const interaction = await client.interactions.create(
+        {
+          model: targetModel,
+          input: '请仅回复 OK',
+          store: false,
+          generation_config: {
+            thinking_level: getThinkingLevelForModel(targetModel)
+          }
+        },
+        { timeout_ms: TEST_TIMEOUT_MS }
+      );
+      return extractInteractionOutputText(interaction as unknown as InteractionResponsePayload);
+    });
+    return { usedModel, didFallback };
+  } catch (err) {
+    throw new Error(formatGeminiError(err, Boolean(cleanBaseUrl)), { cause: err });
   }
-  if (!result.resp.ok) {
-    throw new Error(await extractGeminiError(result.resp));
-  }
-  return { usedModel: result.usedModel, didFallback: result.didFallback };
 }
 
 /**
- * 读取指定训练会话的完整上下文（含身体档案、最近体重趋势与历史表现），生成并持久化 AI 复盘报告
+ * 读取指定训练会话的完整上下文（含身体档案、最近体重趋势与历史表现），流式生成并持久化 AI 复盘报告
  */
-export async function generateAndSaveSessionAiAnalysis(sessionId: number): Promise<AiWorkoutAnalysis> {
+export async function generateAndSaveSessionAiAnalysis(
+  sessionId: number,
+  onProgress?: (stage: string) => void
+): Promise<AiWorkoutAnalysis> {
   const session = await db.workoutSessions.get(sessionId);
   if (!session) throw new Error('未找到对应的训练记录');
 
@@ -595,7 +807,148 @@ export async function generateAndSaveSessionAiAnalysis(sessionId: number): Promi
     pastSetsBySession
   });
 
-  const analysis = await requestGeminiWorkoutAnalysis(prompt);
-  await db.workoutSessions.update(sessionId, { aiAnalysis: JSON.stringify(analysis) });
+  const { analysis, interactionId } = await requestGeminiWorkoutAnalysis(prompt, onProgress);
+  await db.workoutSessions.update(sessionId, {
+    aiAnalysis: JSON.stringify(analysis),
+    ...(interactionId ? { aiInteractionId: interactionId } : {})
+  });
   return analysis;
+}
+
+export function buildFollowUpFallbackPrompt(
+  analysis: AiWorkoutAnalysis,
+  previousFollowUps: AiFollowUpItem[],
+  question: string
+): string {
+  const historyLines = previousFollowUps
+    .slice(-3)
+    .map(item => `问：${item.question}\n答：${item.answer}`)
+    .join('\n\n');
+
+  return [
+    `【本次训练复盘报告摘要】`,
+    `- 总评：${analysis.headline} (${analysis.loadScore})`,
+    `- 教练点评：${analysis.coachReview.join('；')}`,
+    `- 结构养护：${analysis.biomechanics.join('；')}`,
+    `- 营养建议：${analysis.nutrition.postWorkout} / ${analysis.nutrition.dailyMacroTip}`,
+    `- 下次建议：${analysis.nextPlanAdvice.join('；')}`,
+    ...(historyLines ? ['', '【此前追问记录】', historyLines] : []),
+    '',
+    `【用户当前追问】`,
+    question
+  ].join('\n');
+}
+
+function isExpiredInteractionError(err: unknown): boolean {
+  const status = getErrorStatus(err);
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  return (
+    (status === 400 || status === 404) &&
+    (msg.includes('interaction') || msg.includes('not found') || msg.includes('expired') || msg.includes('previous'))
+  );
+}
+
+/**
+ * 基于 Gemini Interactions API 的练后多轮专家追问：
+ * 优先复用 previous_interaction_id 延续完整上下文；若过期或历史老记录无 ID，自动无缝降级携带复盘摘要作答并持久化。
+ */
+export async function askAiCoachFollowUp(
+  sessionId: number,
+  rawQuestion: string,
+  onDelta?: (accumulatedAnswer: string) => void
+): Promise<AiFollowUpItem> {
+  const question = rawQuestion.trim();
+  if (!question) throw new Error('请输入想要追问的问题');
+
+  const { apiKey, model, baseUrl } = getGeminiConfig();
+  if (!apiKey) throw new Error('尚未配置 Gemini API Key');
+
+  const session = await db.workoutSessions.get(sessionId);
+  if (!session || !session.aiAnalysis) {
+    throw new Error('请先生成本次训练的 AI 复盘报告');
+  }
+  const analysis = parseAiAnalysisJson(session.aiAnalysis);
+  if (!analysis) {
+    throw new Error('复盘报告数据格式异常，请重新生成复盘');
+  }
+
+  const client = createGenAIClient(apiKey, baseUrl, DEFAULT_TIMEOUT_MS);
+  const existingFollowUps = session.aiFollowUps || [];
+
+  const runStandalone = () =>
+    runWithModelFallback(model, targetModel =>
+      streamInteractionCall(
+        client,
+        {
+          model: targetModel,
+          input: buildFollowUpFallbackPrompt(analysis, existingFollowUps, question),
+          systemInstruction: FOLLOW_UP_SYSTEM_INSTRUCTION,
+          store: true,
+          timeoutMs: DEFAULT_TIMEOUT_MS
+        },
+        {
+          onTextDelta: (_chunk, accumulated) => onDelta?.(accumulated)
+        }
+      )
+    );
+
+  let answerText: string;
+  let nextInteractionId = session.aiInteractionId;
+
+  try {
+    if (session.aiInteractionId) {
+      try {
+        const chained = await runWithModelFallback(model, targetModel =>
+          streamInteractionCall(
+            client,
+            {
+              model: targetModel,
+              input: question,
+              previousInteractionId: session.aiInteractionId,
+              systemInstruction: FOLLOW_UP_SYSTEM_INSTRUCTION,
+              store: true,
+              timeoutMs: DEFAULT_TIMEOUT_MS
+            },
+            {
+              onTextDelta: (_chunk, accumulated) => onDelta?.(accumulated)
+            }
+          )
+        );
+        answerText = chained.result.text;
+        nextInteractionId = chained.result.interactionId || nextInteractionId;
+      } catch (chainErr) {
+        if (isExpiredInteractionError(chainErr)) {
+          const fallback = await runStandalone();
+          answerText = fallback.result.text;
+          nextInteractionId = fallback.result.interactionId;
+        } else {
+          throw chainErr;
+        }
+      }
+    } else {
+      const standalone = await runStandalone();
+      answerText = standalone.result.text;
+      nextInteractionId = standalone.result.interactionId;
+    }
+  } catch (err) {
+    throw new Error(formatGeminiError(err, Boolean(baseUrl)), { cause: err });
+  }
+
+  const cleanAnswer = answerText.trim();
+  if (!cleanAnswer) {
+    throw new Error('AI 未返回有效回复，请重试');
+  }
+
+  const followUpItem: AiFollowUpItem = {
+    question,
+    answer: cleanAnswer,
+    createdAt: Date.now()
+  };
+
+  await db.workoutSessions.update(sessionId, {
+    aiFollowUps: [...existingFollowUps, followUpItem],
+    ...(nextInteractionId ? { aiInteractionId: nextInteractionId } : {})
+  });
+
+  return followUpItem;
 }

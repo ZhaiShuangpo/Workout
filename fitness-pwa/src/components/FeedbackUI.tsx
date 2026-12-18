@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ModalDialog } from './ModalDialog';
 
 type ToastTone = 'success' | 'error' | 'info';
 
@@ -36,8 +37,9 @@ export function useFeedback() {
 }
 
 export function FeedbackProvider({ children }: { children: React.ReactNode }) {
-  const [toastState, setToastState] = useState<{ message: string; tone: ToastTone } | null>(null);
+  const [toastState, setToastState] = useState<{ message: string; tone: ToastTone; id: number } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const toastElRef = useRef<HTMLDivElement>(null);
 
   const [confirmState, setConfirmState] = useState<{
     options: ConfirmOptions;
@@ -52,9 +54,34 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
   const toast = useCallback((message: string, tone: ToastTone = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToastState({ message, tone });
+    setToastState({ message, tone, id: Date.now() });
     toastTimerRef.current = window.setTimeout(() => setToastState(null), 2200);
   }, []);
+
+  // 利用原生 popover="manual" 将 Toast 提升至浏览器 Top Layer 最顶层，避免被打开中的 <dialog> 遮挡
+  useEffect(() => {
+    const el = toastElRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el || typeof el.showPopover !== 'function') return;
+
+    if (toastState) {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover?.();
+        }
+        el.showPopover();
+      } catch {
+        // 忽略不支持或状态切换瞬时异常，回退普通 fixed 渲染
+      }
+    } else {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover?.();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [toastState]);
 
   const confirmDialog = useCallback((options: ConfirmOptions) => {
     return new Promise<ConfirmResult>(resolve => {
@@ -82,69 +109,43 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     resolve(result);
   };
 
+  const popoverAttr = { popover: 'manual' } as Record<string, string>;
+
   return (
     <FeedbackContext.Provider value={{ toast, confirmDialog, promptDialog }}>
       {children}
 
       {toastState && (
         <div
+          ref={toastElRef}
           role="status"
+          className="app-toast"
+          {...popoverAttr}
           style={{
-            position: 'fixed',
-            top: '18px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 10050,
-            padding: '9px 16px',
-            borderRadius: '20px',
-            fontSize: '13px',
-            fontWeight: 'bold',
-            color: '#fff',
             backgroundColor:
               toastState.tone === 'error'
                 ? '#dc2626'
                 : toastState.tone === 'info'
                   ? '#2563eb'
-                  : '#059669',
-            boxShadow: '0 6px 20px rgba(0, 0, 0, 0.25)',
-            pointerEvents: 'none',
-            maxWidth: '90vw',
-            textAlign: 'center'
+                  : '#059669'
           }}
         >
           {toastState.message}
         </div>
       )}
 
-      {confirmState && (
-        <div
-          onClick={() => closeConfirm('cancel')}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10020,
-            backgroundColor: 'rgba(0, 0, 0, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            backdropFilter: 'blur(3px)'
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              backgroundColor: 'var(--surface-color)',
-              color: 'var(--text-color)',
-              borderRadius: '16px',
-              padding: '20px',
-              width: '100%',
-              maxWidth: '340px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)'
-            }}
-          >
-            <h3 style={{ margin: '0 0 8px 0', fontSize: '16px' }}>{confirmState.options.title}</h3>
+      <ModalDialog
+        isOpen={Boolean(confirmState)}
+        onClose={() => closeConfirm('cancel')}
+        ariaLabelledBy="confirm-dialog-title"
+        maxWidth="340px"
+        padding="20px"
+      >
+        {confirmState && (
+          <div>
+            <h3 id="confirm-dialog-title" style={{ margin: '0 0 8px 0', fontSize: '16px' }}>
+              {confirmState.options.title}
+            </h3>
             <p style={{ margin: '0 0 18px 0', fontSize: '13px', lineHeight: 1.5, opacity: 0.85 }}>
               {confirmState.options.message}
             </p>
@@ -186,6 +187,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                   </button>
                   <button
                     type="button"
+                    autoFocus={Boolean(confirmState.options.danger)}
                     onClick={() => closeConfirm('cancel')}
                     style={{
                       width: '100%',
@@ -206,6 +208,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
                 <>
                   <button
                     type="button"
+                    autoFocus={Boolean(confirmState.options.danger)}
                     onClick={() => closeConfirm('cancel')}
                     style={{
                       flex: 1,
@@ -241,48 +244,37 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalDialog>
 
-      {promptState && (
-        <div
-          onClick={() => closePrompt(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10020,
-            backgroundColor: 'rgba(0, 0, 0, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            backdropFilter: 'blur(3px)'
-          }}
-        >
+      <ModalDialog
+        isOpen={Boolean(promptState)}
+        onClose={() => closePrompt(null)}
+        ariaLabelledBy="prompt-dialog-title"
+        maxWidth="340px"
+        padding="20px"
+      >
+        {promptState && (
           <form
-            onClick={e => e.stopPropagation()}
             onSubmit={e => {
               e.preventDefault();
               closePrompt(promptState.value);
             }}
-            style={{
-              backgroundColor: 'var(--surface-color)',
-              color: 'var(--text-color)',
-              borderRadius: '16px',
-              padding: '20px',
-              width: '100%',
-              maxWidth: '340px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)'
-            }}
           >
-            <h3 style={{ margin: '0 0 10px 0', fontSize: '16px' }}>{promptState.options.title}</h3>
+            <h3 id="prompt-dialog-title" style={{ margin: '0 0 10px 0', fontSize: '16px' }}>
+              {promptState.options.title}
+            </h3>
             <input
               type="text"
               autoFocus
               placeholder={promptState.options.placeholder}
               value={promptState.value}
               onChange={e => setPromptState(prev => (prev ? { ...prev, value: e.target.value } : null))}
+              onKeyDown={e => {
+                if ((e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) && e.key === 'Enter') {
+                  e.preventDefault();
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '10px 12px',
@@ -330,8 +322,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </ModalDialog>
     </FeedbackContext.Provider>
   );
 }

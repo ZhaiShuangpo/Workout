@@ -1,31 +1,25 @@
 import { getExerciseCues } from '../domain/fitness';
 import { type Exercise } from '../db';
+import { ModalDialog } from './ModalDialog';
 import { X, Lightbulb, CheckCircle2 } from 'lucide-react';
 
 export function TechniqueCueModal({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
   const cues = getExerciseCues(exercise);
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '16px', backdropFilter: 'blur(4px)'
-    }}>
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        borderRadius: '16px',
-        padding: '22px',
-        width: '100%',
-        maxWidth: '360px',
-        boxShadow: '0 12px 36px rgba(0,0,0,0.4)',
-        border: '1px solid var(--border-color)'
-      }}>
+    <ModalDialog
+      isOpen={true}
+      onClose={onClose}
+      ariaLabelledBy="technique-cue-dialog-title"
+      maxWidth="360px"
+      padding="22px"
+    >
+      <div>
         {/* 头部标题与肌群标签 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h3 style={{ margin: 0, fontSize: '18px' }}>{exercise.name}</h3>
+              <h3 id="technique-cue-dialog-title" style={{ margin: 0, fontSize: '18px' }}>{exercise.name}</h3>
               <span style={{
                 fontSize: '11px', backgroundColor: 'var(--primary-color)', color: '#fff',
                 padding: '2px 8px', borderRadius: '10px'
@@ -39,8 +33,10 @@ export function TechniqueCueModal({ exercise, onClose }: { exercise: Exercise; o
               </div>
             )}
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            type="button"
+            aria-label="关闭动作要领弹窗"
+            onClick={onClose}
             style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', padding: '4px', display: 'flex' }}
           >
             <X size={20} />
@@ -84,6 +80,7 @@ export function TechniqueCueModal({ exercise, onClose }: { exercise: Exercise; o
         )}
 
         <button
+          type="button"
           onClick={onClose}
           style={{
             width: '100%', padding: '11px', borderRadius: '10px',
@@ -94,6 +91,6 @@ export function TechniqueCueModal({ exercise, onClose }: { exercise: Exercise; o
           掌握了，开始做组
         </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

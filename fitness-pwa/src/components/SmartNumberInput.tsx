@@ -60,6 +60,7 @@ export function SmartNumberInput({
       onChange={handleChange}
       onBlur={commitDraft}
       onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
         if (e.key === 'Enter') e.currentTarget.blur();
       }}
       style={style}

@@ -44,6 +44,12 @@ export interface WorkoutTemplate {
   scheduledDays?: number[]; // 0 = 周日, 1 = 周一, ..., 6 = 周六
 }
 
+export interface AiFollowUpItem {
+  question: string;
+  answer: string;
+  createdAt: number;
+}
+
 export interface WorkoutSession {
   id?: number;
   templateId?: number;
@@ -52,6 +58,8 @@ export interface WorkoutSession {
   notes: string;
   bodyWeight?: number;
   aiAnalysis?: string; // JSON 序列化的 AI 专家团复盘报告
+  aiInteractionId?: string; // Gemini Interactions API 会话 ID，用于练后多轮追问
+  aiFollowUps?: AiFollowUpItem[]; // 练后专家追问问答记录
 }
 export interface WorkoutSet {
   id?: number;

@@ -1,29 +1,30 @@
 import { useState } from 'react';
 import { calculateBarbellPlates } from '../domain/fitness';
+import { ModalDialog } from './ModalDialog';
 
 export function PlateCalculatorModal({ weight, onClose }: { weight: number; onClose: () => void }) {
   const [barWeight, setBarWeight] = useState(20);
   const result = calculateBarbellPlates(weight, barWeight);
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '16px', backdropFilter: 'blur(4px)'
-    }}>
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        borderRadius: '16px',
-        padding: '22px',
-        width: '100%',
-        maxWidth: '340px',
-        boxShadow: '0 12px 36px rgba(0,0,0,0.4)',
-        border: '1px solid var(--border-color)'
-      }}>
+    <ModalDialog
+      isOpen={true}
+      onClose={onClose}
+      ariaLabelledBy="plate-calc-dialog-title"
+      maxWidth="340px"
+      padding="22px"
+    >
+      <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <h3 style={{ margin: 0, fontSize: '17px' }}>🧮 杠铃片速算器</h3>
-          <button onClick={onClose} style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', fontSize: '18px' }}>✕</button>
+          <h3 id="plate-calc-dialog-title" style={{ margin: 0, fontSize: '17px' }}>🧮 杠铃片速算器</h3>
+          <button
+            type="button"
+            aria-label="关闭杠铃片速算器"
+            onClick={onClose}
+            style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', fontSize: '18px' }}
+          >
+            ✕
+          </button>
         </div>
 
         <div style={{ marginBottom: '14px', textAlign: 'center', padding: '10px', background: 'var(--bg-color)', borderRadius: '10px' }}>
@@ -90,6 +91,7 @@ export function PlateCalculatorModal({ weight, onClose }: { weight: number; onCl
         </div>
 
         <button
+          type="button"
           onClick={onClose}
           style={{
             width: '100%', padding: '10px', borderRadius: '8px',
@@ -100,6 +102,6 @@ export function PlateCalculatorModal({ weight, onClose }: { weight: number; onCl
           知道了
         </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

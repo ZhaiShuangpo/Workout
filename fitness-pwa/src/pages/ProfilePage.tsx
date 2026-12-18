@@ -33,6 +33,7 @@ function SessionCard({
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [aiStage, setAiStage] = useState('');
   const { confirmDialog, promptDialog, toast } = useFeedback();
 
   const savedAnalysis = useMemo(
@@ -49,13 +50,17 @@ function SessionCard({
       return;
     }
     setIsGeneratingAi(true);
+    setAiStage('正在连接 Gemini 专家引擎...');
     try {
-      await generateAndSaveSessionAiAnalysis(session.id);
+      await generateAndSaveSessionAiAnalysis(session.id, stage => {
+        setAiStage(stage);
+      });
       toast('AI 专家复盘已生成！');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'AI 分析失败', 'error');
     } finally {
       setIsGeneratingAi(false);
+      setAiStage('');
     }
   };
 
@@ -221,11 +226,16 @@ function SessionCard({
 
       {isExpanded && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
-          {isGeneratingAi && <AiAnalysisLoadingCard />}
+          {isGeneratingAi && <AiAnalysisLoadingCard statusText={aiStage} />}
 
           {!isGeneratingAi && savedAnalysis && (
             <div>
-              <AiAnalysisReportCard analysis={savedAnalysis} compact />
+              <AiAnalysisReportCard
+                analysis={savedAnalysis}
+                sessionId={session.id}
+                followUps={session.aiFollowUps}
+                compact
+              />
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
                 <button
                   type="button"
@@ -575,8 +585,8 @@ export function ProfilePage() {
 
   // 体重走势折线图数据
   const weightTrendData = useMemo(() => {
-    const sorted = [...bodyMetricsList]
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    const sorted = bodyMetricsList
+      .toSorted((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
       .slice(-12);
     return sorted.map(m => {
       const d = new Date(m.date);

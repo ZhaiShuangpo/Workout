@@ -558,7 +558,7 @@ export function groupSessionSetsByExercise(
   // 1. 获取模板中定义的动作执行顺序映射
   const plannedOrderMap = new Map<number, number>();
   if (template?.exercises && template.exercises.length > 0) {
-    [...template.exercises].sort((a, b) => a.order - b.order).forEach((item, idx) => {
+    template.exercises.toSorted((a, b) => a.order - b.order).forEach((item, idx) => {
       plannedOrderMap.set(item.exerciseId, idx);
     });
   } else if (template?.exerciseIds && template.exerciseIds.length > 0) {
@@ -568,7 +568,7 @@ export function groupSessionSetsByExercise(
   }
 
   // 2. 将做组记录按主键升序排列，保留做组录入的先后时间线
-  const sortedSets = [...sessionSets].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+  const sortedSets = sessionSets.toSorted((a, b) => (a.id ?? 0) - (b.id ?? 0));
 
   // 3. 提取动作分组，保持其在训练中的首次出现顺序
   const groupMap = new Map<number, OrderedExerciseGroup>();

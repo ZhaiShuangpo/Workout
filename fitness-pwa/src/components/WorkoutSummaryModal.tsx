@@ -1,6 +1,7 @@
 import { Award, RefreshCw, Settings, Sparkles } from 'lucide-react';
 import type { AiWorkoutAnalysis } from '../domain/aiCoach';
 import { AiAnalysisLoadingCard, AiAnalysisReportCard } from './AiAnalysisView';
+import { ModalDialog } from './ModalDialog';
 
 export type PostWorkoutAiStatus = 'idle' | 'missing_key' | 'loading' | 'success' | 'error';
 
@@ -20,6 +21,7 @@ interface WorkoutSummaryModalProps {
   aiStatus: PostWorkoutAiStatus;
   aiAnalysis: AiWorkoutAnalysis | null;
   aiError: string | null;
+  aiStage?: string;
   onRetryAi: () => void;
   onOpenAiSettings: () => void;
   onClose: () => void;
@@ -30,40 +32,24 @@ export function WorkoutSummaryModal({
   aiStatus,
   aiAnalysis,
   aiError,
+  aiStage,
   onRetryAi,
   onOpenAiSettings,
   onClose
 }: WorkoutSummaryModalProps) {
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '14px',
-        backdropFilter: 'blur(6px)'
-      }}
+    <ModalDialog
+      isOpen={true}
+      onClose={onClose}
+      ariaLabelledBy="workout-summary-dialog-title"
+      maxWidth="420px"
+      padding="20px"
     >
-      <div
-        style={{
-          backgroundColor: 'var(--surface-color)',
-          borderRadius: '20px',
-          padding: '20px',
-          width: '100%',
-          maxWidth: '420px',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
-          border: '1px solid var(--border-color)',
-          textAlign: 'center'
-        }}
-      >
+      <div style={{ textAlign: 'center' }}>
         <div style={{ fontSize: '34px', marginBottom: '4px' }}>🎉</div>
-        <h2 style={{ margin: '0 0 4px', fontSize: '20px' }}>今日训练圆满完成！</h2>
+        <h2 id="workout-summary-dialog-title" style={{ margin: '0 0 4px', fontSize: '20px' }}>
+          今日训练圆满完成！
+        </h2>
         <p style={{ margin: '0 0 16px', fontSize: '12px', opacity: 0.65 }}>每一滴汗水都在塑造更强大的你</p>
 
         {/* 核心战报指标 */}
@@ -121,9 +107,11 @@ export function WorkoutSummaryModal({
         {/* AI 专家团自动复盘区块（仅在有效训练时展示） */}
         {data.isValidWorkout && (
           <>
-            {aiStatus === 'loading' && <AiAnalysisLoadingCard />}
+            {aiStatus === 'loading' && <AiAnalysisLoadingCard statusText={aiStage} />}
 
-            {aiStatus === 'success' && aiAnalysis && <AiAnalysisReportCard analysis={aiAnalysis} />}
+            {aiStatus === 'success' && aiAnalysis && (
+              <AiAnalysisReportCard analysis={aiAnalysis} sessionId={data.sessionId} />
+            )}
 
             {aiStatus === 'missing_key' && (
               <div
@@ -247,6 +235,6 @@ export function WorkoutSummaryModal({
           {aiStatus === 'loading' ? '分析中（点击可后台保存至历史）' : '太棒了，完成！'}
         </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { db, exerciseDefaults, type Exercise } from '../db';
 import { useFeedback } from './FeedbackUI';
+import { ModalDialog } from './ModalDialog';
 import { X, Dumbbell, Save } from 'lucide-react';
 
 interface CustomExerciseModalProps {
@@ -128,50 +129,34 @@ function CustomExerciseModalContent({
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '16px', backdropFilter: 'blur(4px)'
-    }}>
-      <div style={{
-        backgroundColor: 'var(--surface-color)',
-        borderRadius: '16px',
-        padding: '20px',
-        width: '100%',
-        maxWidth: '440px',
-        maxHeight: '90vh',
-        overflowY: 'auto',
-        boxShadow: '0 12px 36px rgba(0,0,0,0.4)',
-        border: '1px solid var(--border-color)',
-        color: 'var(--text-color)'
-      }}>
-        {/* 头部 */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{
-              width: '34px', height: '34px', borderRadius: '8px',
-              backgroundColor: 'rgba(37, 99, 235, 0.12)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: 'var(--primary-color)'
-            }}>
-              <Dumbbell size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 'bold' }}>
-                {isEditing ? '编辑自定义动作' : '添加自定义动作'}
-              </h3>
-              <span style={{ fontSize: '11px', opacity: 0.6 }}>完善动作细节，更精准贴合您的训练习惯</span>
-            </div>
+    <div>
+      {/* 头部 */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{
+            width: '34px', height: '34px', borderRadius: '8px',
+            backgroundColor: 'rgba(37, 99, 235, 0.12)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: 'var(--primary-color)'
+          }}>
+            <Dumbbell size={18} />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', padding: '4px', display: 'flex', opacity: 0.7 }}
-          >
-            <X size={20} />
-          </button>
+          <div>
+            <h3 id="custom-exercise-dialog-title" style={{ margin: 0, fontSize: '17px', fontWeight: 'bold' }}>
+              {isEditing ? '编辑自定义动作' : '添加自定义动作'}
+            </h3>
+            <span style={{ fontSize: '11px', opacity: 0.6 }}>完善动作细节，更精准贴合您的训练习惯</span>
+          </div>
         </div>
+        <button
+          type="button"
+          aria-label="关闭动作弹窗"
+          onClick={onClose}
+          style={{ border: 'none', background: 'none', color: 'var(--text-color)', cursor: 'pointer', padding: '4px', display: 'flex', opacity: 0.7 }}
+        >
+          <X size={20} />
+        </button>
+      </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* 动作名称 */}
@@ -330,20 +315,26 @@ function CustomExerciseModalContent({
             </button>
           </div>
         </form>
-      </div>
     </div>
   );
 }
 
 export function CustomExerciseModal({ exercise, isOpen, onClose, onSaved }: CustomExerciseModalProps) {
-  if (!isOpen) return null;
   return (
-    <CustomExerciseModalContent
-      key={exercise?.id ?? 'new'}
-      exercise={exercise}
+    <ModalDialog
+      isOpen={isOpen}
       onClose={onClose}
-      onSaved={onSaved}
-    />
+      ariaLabelledBy="custom-exercise-dialog-title"
+      maxWidth="440px"
+      padding="20px"
+    >
+      <CustomExerciseModalContent
+        key={exercise?.id ?? 'new'}
+        exercise={exercise}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    </ModalDialog>
   );
 }
 

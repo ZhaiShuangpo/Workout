@@ -1,7 +1,7 @@
 {
   "name": "健身训练记录",
   "short_name": "健身记录",
-  "description": "本地优先的训练、营养和身体数据记录工具",
+  "description": "本地优先的极简健身训练记录、数据复盘与 AI 专家指导工具",
   "lang": "zh-CN",
   "start_url": "/#/",
   "scope": "/",

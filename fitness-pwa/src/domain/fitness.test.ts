@@ -2,7 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateBarbellPlates, effectiveLoad, estimatedOneRepMax, formatPace, formatRecordedSet, groupSessionSetsByExercise, setMeetsPlan, exerciseMeetsPlan, setVolume } from './fitness.ts';
 import { isBarbellExercise, isCardioExercise, isTimedHoldExercise, exerciseDefaults, type Exercise, type PlannedExercise, type WorkoutSet, type WorkoutTemplate } from '../db.ts';
-import { buildWorkoutAnalysisPrompt, callGeminiWithFallback, extractInteractionOutputText, isValidWorkoutForAi, parseAiAnalysisJson } from './aiCoach.ts';
+import {
+  AVAILABLE_GEMINI_MODELS,
+  buildFollowUpFallbackPrompt,
+  buildWorkoutAnalysisPrompt,
+  extractInteractionOutputText,
+  getThinkingLevelForModel,
+  isValidWorkoutForAi,
+  normalizeBaseUrl,
+  parseAiAnalysisJson,
+  runWithModelFallback
+} from './aiCoach.ts';
 
 const baseSet: WorkoutSet = { sessionId: 1, exerciseId: 1, setNumber: 1, weight: 20, reps: 10, completed: true };
 
@@ -483,26 +493,60 @@ test('AI 复盘 JSON 解析与多维专家上下文构建：完整涵盖身体�
 
 test('AI 请求遇到 503 High Demand 时自动重试并无缝降级至高可用备选模型', async () => {
   const calledModels: string[] = [];
-  const mockFetcher = async (_key: string, model: string) => {
+  const mockExecutor = async (model: string) => {
     calledModels.push(model);
     if (model === 'gemini-4-hydrogen') {
-      return new Response(
-        JSON.stringify({ error: { code: 503, message: 'This model is currently experiencing high demand.' } }),
-        { status: 503 }
-      );
+      const err = new Error('This model is currently experiencing high demand.') as Error & { status?: number };
+      err.status = 503;
+      throw err;
     }
-    return new Response(
-      JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: 'OK' }] }] }),
-      { status: 200 }
-    );
+    return 'OK';
   };
 
-  const res = await callGeminiWithFallback('test-key', 'gemini-4-hydrogen', 'OK', false, mockFetcher);
-  assert.equal(res.resp.ok, true);
+  const res = await runWithModelFallback('gemini-4-hydrogen', mockExecutor);
+  assert.equal(res.result, 'OK');
   assert.equal(res.didFallback, true);
   assert.equal(res.usedModel, 'gemini-3.5-flash-lite');
   // 首选模型尝试 + 短暂退避重试 1 次 + 切换至 gemini-3.5-flash-lite 成功
   assert.deepEqual(calledModels, ['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+});
+
+test('Gemini 4 模型配置、thinking_level、自定义代理地址与多轮追问降级上下文校验', () => {
+  const modelIds = AVAILABLE_GEMINI_MODELS.map(m => m.id);
+  assert.ok(modelIds.includes('gemini-3.5-flash-lite'));
+  assert.ok(modelIds.includes('gemini-4-hydrogen'));
+  assert.ok(modelIds.includes('gemini-4-carbon'));
+  assert.ok(modelIds.includes('gemini-4-neon'));
+  // 确保已弃用的 gemini-4-argon 与旧代模型不再出现
+  assert.equal(modelIds.includes('gemini-4-argon' as never), false);
+
+  // Gemini 4 禁止使用 minimal thinking_level
+  assert.equal(getThinkingLevelForModel('gemini-3.5-flash-lite'), 'low');
+  assert.equal(getThinkingLevelForModel('gemini-4-hydrogen'), 'medium');
+  assert.equal(getThinkingLevelForModel('gemini-4-carbon'), 'medium');
+  assert.equal(getThinkingLevelForModel('gemini-4-neon'), 'medium');
+
+  // 自定义代理地址清洗与校验
+  assert.equal(normalizeBaseUrl(''), '');
+  assert.equal(normalizeBaseUrl('  https://proxy.example.com/// '), 'https://proxy.example.com');
+  assert.throws(() => normalizeBaseUrl('proxy.example.com'), /https?:\/\//);
+
+  // 追问降级上下文构建（用于历史老记录或超过保留期的会话）
+  const fallbackPrompt = buildFollowUpFallbackPrompt(
+    {
+      headline: '卧推稳健进阶',
+      loadScore: 'A',
+      coachReview: ['容量较上次提升 5%'],
+      biomechanics: ['重点拉伸胸小肌'],
+      nutrition: { postWorkout: '蛋白 30g + 碳水 50g', dailyMacroTip: '多补水' },
+      nextPlanAdvice: ['下次尝试 77.5kg']
+    },
+    [{ question: '晚饭吃什么好？', answer: '鸡胸肉 150g 配一碗米饭与西兰花。', createdAt: 1 }],
+    '给我3个针对今天的拉伸动作'
+  );
+  assert.ok(fallbackPrompt.includes('卧推稳健进阶'));
+  assert.ok(fallbackPrompt.includes('晚饭吃什么好？'));
+  assert.ok(fallbackPrompt.includes('给我3个针对今天的拉伸动作'));
 });
 
 
